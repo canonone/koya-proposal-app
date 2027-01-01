@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/session";
 import { profileLabels } from "@/lib/approval/people";
 import { canSeeAllProposals } from "@/lib/roles";
 import { StatusBadge } from "@/components/StatusBadge";
-import { signOut } from "../login/actions";
+import { signOut } from "@/app/(bare)/login/actions";
 
 async function Content() {
   const { supabase, email, role } = await requireSession();

@@ -7,7 +7,7 @@ import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
 import { MAX_COMMENT } from "@/lib/approval/service";
 import { profileLabels } from "@/lib/approval/people";
-import { FindingsPanel, SectionCard, type SectionVersion } from "@/app/proposals/[id]/sections-view";
+import { FindingsPanel, SectionCard, type SectionVersion } from "@/app/(app)/proposals/[id]/sections-view";
 import { approveAction, requestChangesAction } from "./actions";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
