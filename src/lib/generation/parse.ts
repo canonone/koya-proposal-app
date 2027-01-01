@@ -1,43 +1,103 @@
-import { ModelReplySchema, type ModelReply } from "./types";
+import { ModelReplySchema, type ModelReply, type ParseDiagnostics } from "./types";
 
 export type ParseResult =
-  | { ok: true; value: ModelReply }
-  | { ok: false; error: string; reasons: string[] };
+  | { ok: true; value: ModelReply; /** true when raw control characters had to be repaired */ repaired: boolean }
+  | { ok: false; error: string; reasons: string[]; diagnostics?: ParseDiagnostics };
 
-/** Parses Claude's reply: strips code fences, parses JSON, validates the shape. */
+const SNIPPET = 150;
+
+/** Escapes raw control characters (literal newlines, tabs, ...) that sit inside JSON string values. */
+export function escapeControlCharsInStrings(json: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of json) {
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (escaped) { escaped = false; out += ch; continue; }
+    if (ch === "\\") { escaped = true; out += ch; continue; }
+    if (ch === '"') { inString = false; out += ch; continue; }
+    if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch < " ") out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    else out += ch;
+  }
+  return out;
+}
+
+function tryParse(text: string): { ok: true; value: unknown } | { ok: false; message: string } {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function positionOf(message: string): number | null {
+  const m = /position (\d+)/.exec(message);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Parses Claude's reply, tolerantly, before anything is declared a failure:
+ *   1. strip code fences (also when prose surrounds them);
+ *   2. if that is not valid JSON, take the text from the first "{" to the last "}";
+ *   3. if that still fails, escape raw control characters inside string values and parse once more.
+ * Valid JSON parses exactly as before. The result is then validated with zod.
+ */
 export function parseModelReply(text: string): ParseResult {
   let body = text.trim();
   const fenced = /^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```\s*$/.exec(body);
   if (fenced) body = fenced[1].trim();
 
   let json: unknown;
-  try {
-    json = JSON.parse(body);
-  } catch {
-    // Tolerate stray text around a single JSON object.
+  let repaired = false;
+
+  const direct = tryParse(body);
+  if (direct.ok) {
+    json = direct.value;
+  } else {
     const start = body.indexOf("{");
     const end = body.lastIndexOf("}");
-    let recovered = false;
-    if (start !== -1 && end > start) {
-      try {
-        json = JSON.parse(body.slice(start, end + 1));
-        recovered = true;
-      } catch {
-        /* fall through to the reason below */
+    const slice = start !== -1 && end > start ? body.slice(start, end + 1) : body;
+
+    const sliced = slice === body ? direct : tryParse(slice);
+    if (sliced.ok) {
+      json = sliced.value;
+    } else {
+      const fixed = tryParse(escapeControlCharsInStrings(slice));
+      if (fixed.ok) {
+        json = fixed.value;
+        repaired = true;
+      } else {
+        const hint = body.startsWith("```")
+          ? "code fence not stripped (fence is unterminated or the JSON inside is broken)"
+          : !body.includes("{")
+            ? "reply contains no JSON object"
+            : "malformed or incomplete JSON";
+        return {
+          ok: false,
+          error: "reply is not valid JSON",
+          reasons: [`invalid JSON: ${hint}`],
+          diagnostics: {
+            parseError: sliced.message,
+            position: positionOf(sliced.message),
+            repairError: fixed.message,
+            head: text.slice(0, SNIPPET),
+            tail: text.slice(-SNIPPET),
+            chars: text.length,
+          },
+        };
       }
-    }
-    if (!recovered) {
-      const hint = body.startsWith("```")
-        ? "code fence not stripped (fence is unterminated or the JSON inside is broken)"
-        : !body.startsWith("{")
-          ? "reply does not start with a JSON object (prose or nothing before it)"
-          : "malformed or incomplete JSON";
-      return { ok: false, error: "reply is not valid JSON", reasons: [`invalid JSON: ${hint}`] };
     }
   }
 
   const parsed = ModelReplySchema.safeParse(json);
-  if (parsed.success) return { ok: true, value: parsed.data };
+  if (parsed.success) return { ok: true, value: parsed.data, repaired };
 
   const sectionsIn = (json as { sections?: { key?: unknown }[] } | null)?.sections;
   const reasons = new Set<string>();

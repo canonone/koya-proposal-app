@@ -43,7 +43,12 @@ function report(label: string, r: GenerationResult) {
   }
   lines.push("attempt log:");
   for (const a of r.attemptLog) {
-    lines.push(`  #${a.attempt} ok=${a.ok} stop_reason=${a.stopReason} in=${a.inputTokens} out=${a.outputTokens}${a.reasons.length ? ` reasons=${a.reasons.join(" | ")}` : ""}`);
+    lines.push(`  #${a.attempt} ok=${a.ok} stop_reason=${a.stopReason} in=${a.inputTokens} out=${a.outputTokens}${a.repaired ? " repaired=true" : ""}${a.reasons.length ? ` reasons=${a.reasons.join(" | ")}` : ""}`);
+    if (a.diagnostics) {
+      const d = a.diagnostics;
+      lines.push(`     parse_error: ${d.parseError} (position ${d.position})`, `     repair_error: ${d.repairError}`, `     chars: ${d.chars}`,
+        `     head: ${JSON.stringify(d.head)}`, `     tail: ${JSON.stringify(d.tail)}`);
+    }
   }
   for (const s of r.sections) lines.push(`--- ${s.key} ---`, s.content.slice(0, 300));
   console.log(lines.join("\n"));

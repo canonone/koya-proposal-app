@@ -74,6 +74,8 @@ export async function generateSections(formData: FormData) {
         attempt_log: result.attemptLog.map((a) => ({
           attempt: a.attempt, ok: a.ok, stop_reason: a.stopReason,
           input_tokens: a.inputTokens, output_tokens: a.outputTokens, reasons: a.reasons,
+          ...(a.repaired ? { repaired: true } : {}),
+          ...(a.diagnostics ? { diagnostics: a.diagnostics } : {}),
         })),
         gap_count: result.findings.filter((f) => f.type === "gap").length,
         other_placeholder_count: result.findings.filter((f) => f.type === "other_placeholder").length,

@@ -71,6 +71,18 @@ export type ModelCallResult = {
 /** A function that sends (system, user) to Claude. Injected so tests can mock it. */
 export type CallModel = (args: { system: string; user: string }) => Promise<ModelCallResult>;
 
+/** Why a reply could not be parsed. Proposal text only, no secrets. */
+export type ParseDiagnostics = {
+  parseError: string;
+  /** Character position from the JSON.parse error, when the engine reports one. */
+  position: number | null;
+  /** Error from the parse retry after repairing raw control characters (null if no repair was tried). */
+  repairError: string | null;
+  head: string;
+  tail: string;
+  chars: number;
+};
+
 export type AttemptLog = {
   attempt: number;
   ok: boolean;
@@ -79,6 +91,10 @@ export type AttemptLog = {
   outputTokens: number;
   /** Why this attempt was rejected (empty when ok). */
   reasons: string[];
+  /** Set when the reply needed its raw control characters repaired before it parsed. */
+  repaired?: boolean;
+  /** Set when the reply could not be parsed as JSON. */
+  diagnostics?: ParseDiagnostics;
 };
 
 export type GenerationResult = {

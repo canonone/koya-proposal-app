@@ -46,6 +46,8 @@ export async function generateProposal(args: {
         attempt: attempts, ok: parsed.ok, stopReason: reply.stopReason,
         inputTokens: reply.inputTokens, outputTokens: reply.outputTokens,
         reasons: parsed.ok ? [] : [...(hitMaxTokens ? ["truncated by max_tokens (stop_reason max_tokens)"] : []), ...parsed.reasons],
+        ...(parsed.ok && parsed.repaired ? { repaired: true } : {}),
+        ...(!parsed.ok && parsed.diagnostics ? { diagnostics: parsed.diagnostics } : {}),
       });
       if (parsed.ok) {
         const byKey = new Map(parsed.value.sections.map((s) => [s.key, s]));

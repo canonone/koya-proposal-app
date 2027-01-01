@@ -23,6 +23,7 @@ Rules:
   "gaps": [{"field": "estimated_pricing", "reason": "Not provided"}],
   "materials_used": [{"section": "proposed_solution", "material": "call-notes.pdf"}]
 }
+Inside JSON string values, write line breaks as \\n and escape double quotes as \\".
 All six section keys must be present, in that order, each with non-empty content_md. "gaps" lists intake fields that were missing. "materials_used" names which supporting material informed which section (an empty list if none).
 
 Proposal template structure:
