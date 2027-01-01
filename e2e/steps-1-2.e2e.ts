@@ -124,8 +124,10 @@ test("2. roles shown and sign out works", async ({ browser }) => {
   for (const [who, role, n] of [[SALES, "salesperson", "a"], [APPROVER, "manager", "b"]] as const) {
     const { ctx, page } = await newContext(browser, `case2-${role}`);
     await signIn(page, who);
-    await expect(page.getByText(who.email)).toBeVisible();
-    await expect((await mainOf(page))).toContainText(`Role: ${role}`);
+    // The signed-in user's email and role badge live in the sidebar user card (the shell), not in the page body.
+    const card = page.locator("aside[data-app-shell]:visible");
+    await expect(card).toContainText(who.email);
+    await expect(card).toContainText(role === "manager" ? "Manager" : "Salesperson");
     await shot(page, `02${n}-role-${role}`);
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -148,7 +150,7 @@ test("3. intake happy path lands on detail page as draft", async ({ browser }) =
   await page.waitForURL(/\/proposals\/[0-9a-f-]{36}/);
   proposalUrl = page.url().split("?")[0];
   await expect(page.getByRole("heading", { name: COMPANY })).toBeVisible();
-  await expect((await mainOf(page))).toContainText("draft");
+  await expect((await mainOf(page))).toContainText("Draft");
   await expect((await mainOf(page))).toContainText(CLIENT);
   await expect(page.getByText("Not provided")).toHaveCount(0);
   await shot(page, "03-happy-path-detail");
@@ -182,7 +184,7 @@ test("5. optional blanks save and show the Missing notice", async ({ browser }) 
   await fillIntake(page, { ...COMPLETE, client_name: `${CLIENT} B`, company_name: `${COMPANY} B`, estimated_pricing: "", proposed_timeline: "" });
   await page.getByRole("button", { name: "Save proposal" }).click();
   await page.waitForURL(/\/proposals\/[0-9a-f-]{36}/);
-  await expect((await mainOf(page))).toContainText("draft");
+  await expect((await mainOf(page))).toContainText("Draft");
   await expect(page.getByText("Not provided")).toHaveCount(2);
   await shot(page, "05a-optional-blank-saved");
 

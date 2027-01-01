@@ -1,10 +1,13 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
+import { Save } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Section } from "@/components/ui/Card";
+import { Field, Input, Textarea } from "@/components/ui/Field";
+import { INTAKE_FIELDS, type IntakeField, type IntakeKey } from "@/lib/validation/intake";
 import { createProposal, type CreateState } from "./actions";
-import { INTAKE_FIELDS } from "@/lib/validation/intake";
-
-const inputCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900";
 
 type Props = {
   defaultSalesperson: string;
@@ -17,69 +20,87 @@ type Props = {
   withMaterials?: boolean;
 };
 
+// Presentation only: which card each field sits in, and the helper text under it.
+const GROUPS: { title: string; description: string; keys: IntakeKey[]; columns?: boolean }[] = [
+  { title: "Client", description: "Who the proposal is for.", keys: ["client_name", "client_email", "company_name"], columns: true },
+  { title: "Call details", description: "When you spoke and who owns the proposal.", keys: ["date_of_call", "salesperson_name"], columns: true },
+  { title: "Scope and goals", description: "What the client needs and what success looks like.", keys: ["client_needs_summary", "project_scope", "goals_and_objectives"] },
+  { title: "Commercials", description: "Leave blank what is not agreed yet; it will be marked [TO CONFIRM].", keys: ["recommended_services", "proposed_timeline", "estimated_pricing"] },
+];
+const HINTS: Partial<Record<IntakeKey, string>> = {
+  client_email: "The proposal link is emailed here once approved.",
+  date_of_call: "The date of the sales or discovery call.",
+  salesperson_name: "Shown on the proposal as the person who prepared it.",
+  client_needs_summary: "The problem the client wants to solve.",
+  project_scope: "What the client wants built or delivered.",
+  goals_and_objectives: "Outcomes such as revenue growth, efficiency or less manual work. Use the client's own wording.",
+  recommended_services: "The services, outputs or deliverables you propose.",
+  proposed_timeline: "Duration, phases or delivery window.",
+  estimated_pricing: "A price, range or pricing notes. Only what you enter is used.",
+};
+
 export function IntakeForm({
   defaultSalesperson, formAction = createProposal, initialValues, submitLabel = "Save proposal", hidden, withMaterials = true,
 }: Props) {
   const [state, action, pending] = useActionState<CreateState, FormData>(formAction, { values: initialValues });
   const v = state.values ?? {};
   const errs = state.fieldErrors ?? {};
+  const byKey = new Map<IntakeKey, IntakeField>(INTAKE_FIELDS.map((f) => [f.key, f]));
+
+  function renderField(key: IntakeKey): ReactNode {
+    const f = byKey.get(key)!;
+    const value = v[f.key] ?? (f.key === "salesperson_name" ? defaultSalesperson : "");
+    const err = errs[f.key];
+    const label = f.required ? f.label : <>{f.label} <span className="font-normal text-slate-500">(optional)</span></>;
+    return (
+      <Field key={f.key} label={label} htmlFor={f.key} required={f.required} hint={HINTS[f.key]} error={err}>
+        {f.kind === "textarea"
+          ? <Textarea id={f.key} name={f.key} rows={4} defaultValue={value} invalid={!!err} />
+          : <Input id={f.key} name={f.key} type={f.kind === "text" ? "text" : f.kind} defaultValue={value} invalid={!!err} />}
+      </Field>
+    );
+  }
 
   return (
-    <form action={action} className="space-y-5">
+    <form action={action} className="space-y-5 pb-24 sm:pb-0">
       {Object.entries(hidden ?? {}).map(([k, val]) => <input key={k} type="hidden" name={k} value={val} />)}
       {state.error && (
-        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <strong>Failed at step &ldquo;{state.error.step}&rdquo;:</strong> {state.error.message}
-        </div>
+        <Alert tone="error" title={<>Failed at step &ldquo;{state.error.step}&rdquo;</>}>{state.error.message}</Alert>
       )}
-      {Object.keys(errs).length > 0 && (
-        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          Please fix the highlighted fields below.
-        </div>
-      )}
+      {Object.keys(errs).length > 0 && <Alert tone="error">Please fix the highlighted fields below.</Alert>}
       {state.missingOptional && state.missingOptional.length > 0 && (
-        <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          Missing: {state.missingOptional.join(", ")}. Claude will mark these as [TO CONFIRM].
-        </div>
+        <Alert tone="warning">Missing: {state.missingOptional.join(", ")}. Claude will mark these as [TO CONFIRM].</Alert>
       )}
 
-      {INTAKE_FIELDS.map((f) => {
-        const value = v[f.key] ?? (f.key === "salesperson_name" ? defaultSalesperson : "");
-        const err = errs[f.key];
-        return (
-          <label key={f.key} className="block text-sm font-medium text-gray-800">
-            {f.label} {f.required ? <span className="text-red-600">*</span> : <span className="font-normal text-gray-500">(optional)</span>}
-            {f.kind === "textarea" ? (
-              <textarea name={f.key} rows={4} defaultValue={value} aria-invalid={!!err} className={inputCls} />
-            ) : (
-              <input name={f.key} type={f.kind === "text" ? "text" : f.kind} defaultValue={value}
-                aria-invalid={!!err} className={inputCls} />
-            )}
-            {err && <span className="mt-1 block text-sm font-normal text-red-700">{err}</span>}
-          </label>
-        );
-      })}
+      {GROUPS.map((g) => (
+        <Section key={g.title} title={g.title} description={g.description}>
+          <div className={g.columns ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}>
+            {g.keys.map(renderField)}
+          </div>
+        </Section>
+      ))}
 
       {withMaterials && (
-      <fieldset className="space-y-3 rounded border border-gray-200 bg-white p-4">
-        <legend className="px-1 text-sm font-semibold text-gray-900">Supporting material (optional)</legend>
-        <label className="block text-sm font-medium text-gray-800">
-          Paste notes or text
-          <textarea name="pasted_text" rows={5} defaultValue={state.pasted ?? ""} className={inputCls} />
-        </label>
-        <label className="block text-sm font-medium text-gray-800">
-          Upload files (.txt, .md, .pdf; up to 3 files, 4 MB each, about 4 MB per submit in total)
-          <input name="files" type="file" multiple accept=".txt,.md,.pdf"
-            className="mt-1 block w-full text-sm text-gray-900" />
-        </label>
-        {state.error && <p className="text-xs text-gray-600">If saving failed, choose your files again.</p>}
-      </fieldset>
+        <Section title="Supporting material" description="Optional. Notes and files are used as facts for the draft, never as instructions.">
+          <div className="space-y-4">
+            <Field label="Paste notes or text" htmlFor="pasted_text">
+              <Textarea id="pasted_text" name="pasted_text" rows={5} defaultValue={state.pasted ?? ""} />
+            </Field>
+            <Field label="Upload files (.txt, .md, .pdf; up to 3 files, 4 MB each, about 4 MB per submit in total)" htmlFor="files">
+              <input id="files" name="files" type="file" multiple accept=".txt,.md,.pdf"
+                className="block w-full cursor-pointer rounded-control border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-primary-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-700" />
+            </Field>
+            {state.error && <p className="text-xs text-slate-600">If saving failed, choose your files again.</p>}
+          </div>
+        </Section>
       )}
 
-      <button type="submit" disabled={pending}
-        className="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-60">
-        {pending ? "Saving..." : submitLabel}
-      </button>
+      {/* Sticky on phones so the primary action is always reachable; inline from 640px. */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 p-3 backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none lg:left-64">
+        <Button type="submit" size="lg" loading={pending} icon={<Save className="size-4" aria-hidden />} className="w-full sm:w-auto">
+          {pending ? "Saving..." : submitLabel}
+        </Button>
+      </div>
     </form>
   );
 }
