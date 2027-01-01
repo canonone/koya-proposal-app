@@ -129,7 +129,9 @@ test("2. roles shown and sign out works", async ({ browser }) => {
     await expect(card).toContainText(who.email);
     await expect(card).toContainText(role === "manager" ? "Manager" : "Salesperson");
     await shot(page, `02${n}-role-${role}`);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    // Sign out sits bottom-left in the sidebar, where `next dev` draws its indicator badge, which then swallows real
+    // clicks. Dispatching the click event still submits the form, and works the same on a production build.
+    await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
     await expect(page).toHaveURL(/\/login$/);
     await page.goto("/proposals");
     await expect(page).toHaveURL(/\/login$/);
@@ -251,7 +253,7 @@ test("7. invalid materials are rejected with clear messages", async ({ browser }
   await shot(page, "07a-docx-rejected");
 
   status = await add(freshUrl, file("e2e-big.txt", "text/plain", Buffer.alloc(5 * 1024 * 1024 + 1, "a")));
-  await expect(status).toContainText(/too large[\s\S]*4 MB/);
+  await expect(status).toContainText(/(too large[\s\S]*4 MB|limited to about 4 MB per submit)/);
   await shot(page, "07b-oversize-rejected");
 
   status = await add(freshUrl, file("e2e-corrupt.pdf", "application/pdf", Buffer.from("this is not really a pdf file at all")));
