@@ -1,4 +1,4 @@
-import { ModelReplySchema, type ModelReply, type ParseDiagnostics } from "./types";
+import { ModelReplySchema, SectionReplySchema, type ModelReply, type ParseDiagnostics } from "./types";
 
 export type ParseResult =
   | { ok: true; value: ModelReply; /** true when raw control characters had to be repaired */ repaired: boolean }
@@ -42,59 +42,79 @@ function positionOf(message: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+type Tolerant =
+  | { ok: true; value: unknown; repaired: boolean }
+  | { ok: false; error: string; reasons: string[]; diagnostics: ParseDiagnostics };
+
 /**
- * Parses Claude's reply, tolerantly, before anything is declared a failure:
+ * Parses Claude's reply as JSON, tolerantly, before anything is declared a failure:
  *   1. strip code fences (also when prose surrounds them);
  *   2. if that is not valid JSON, take the text from the first "{" to the last "}";
  *   3. if that still fails, escape raw control characters inside string values and parse once more.
- * Valid JSON parses exactly as before. The result is then validated with zod.
+ * Valid JSON parses exactly as before. Shared by full generation and section regeneration.
  */
-export function parseModelReply(text: string): ParseResult {
+export function parseJsonTolerant(text: string): Tolerant {
   let body = text.trim();
   const fenced = /^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```\s*$/.exec(body);
   if (fenced) body = fenced[1].trim();
 
-  let json: unknown;
-  let repaired = false;
-
   const direct = tryParse(body);
-  if (direct.ok) {
-    json = direct.value;
-  } else {
-    const start = body.indexOf("{");
-    const end = body.lastIndexOf("}");
-    const slice = start !== -1 && end > start ? body.slice(start, end + 1) : body;
+  if (direct.ok) return { ok: true, value: direct.value, repaired: false };
 
-    const sliced = slice === body ? direct : tryParse(slice);
-    if (sliced.ok) {
-      json = sliced.value;
-    } else {
-      const fixed = tryParse(escapeControlCharsInStrings(slice));
-      if (fixed.ok) {
-        json = fixed.value;
-        repaired = true;
-      } else {
-        const hint = body.startsWith("```")
-          ? "code fence not stripped (fence is unterminated or the JSON inside is broken)"
-          : !body.includes("{")
-            ? "reply contains no JSON object"
-            : "malformed or incomplete JSON";
-        return {
-          ok: false,
-          error: "reply is not valid JSON",
-          reasons: [`invalid JSON: ${hint}`],
-          diagnostics: {
-            parseError: sliced.message,
-            position: positionOf(sliced.message),
-            repairError: fixed.message,
-            head: text.slice(0, SNIPPET),
-            tail: text.slice(-SNIPPET),
-            chars: text.length,
-          },
-        };
-      }
-    }
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  const slice = start !== -1 && end > start ? body.slice(start, end + 1) : body;
+
+  const sliced = slice === body ? direct : tryParse(slice);
+  if (sliced.ok) return { ok: true, value: sliced.value, repaired: false };
+
+  const fixed = tryParse(escapeControlCharsInStrings(slice));
+  if (fixed.ok) return { ok: true, value: fixed.value, repaired: true };
+
+  const hint = body.startsWith("```")
+    ? "code fence not stripped (fence is unterminated or the JSON inside is broken)"
+    : !body.includes("{")
+      ? "reply contains no JSON object"
+      : "malformed or incomplete JSON";
+  return {
+    ok: false,
+    error: "reply is not valid JSON",
+    reasons: [`invalid JSON: ${hint}`],
+    diagnostics: {
+      parseError: sliced.message,
+      position: positionOf(sliced.message),
+      repairError: fixed.message,
+      head: text.slice(0, SNIPPET),
+      tail: text.slice(-SNIPPET),
+      chars: text.length,
+    },
+  };
+}
+
+export type SectionParseResult =
+  | { ok: true; content: string; repaired: boolean }
+  | { ok: false; error: string; reasons: string[]; diagnostics?: ParseDiagnostics };
+
+/** Parses the reply to a single-section regeneration: {"content_md": "..."} */
+export function parseSectionReply(text: string): SectionParseResult {
+  const t = parseJsonTolerant(text);
+  if (!t.ok) return t;
+  const parsed = SectionReplySchema.safeParse(t.value);
+  if (!parsed.success) {
+    const reason = parsed.error.issues.some((i) => i.code === "too_small")
+      ? "empty content_md"
+      : "missing content_md (a string)";
+    return { ok: false, error: `reply has the wrong shape (${reason})`, reasons: [reason] };
   }
+  return { ok: true, content: parsed.data.content_md, repaired: t.repaired };
+}
+
+/** Parses Claude's full-proposal reply: tolerant JSON, then zod validation of the six sections. */
+export function parseModelReply(text: string): ParseResult {
+  const t = parseJsonTolerant(text);
+  if (!t.ok) return t;
+  const json = t.value;
+  const repaired = t.repaired;
 
   const parsed = ModelReplySchema.safeParse(json);
   if (parsed.success) return { ok: true, value: parsed.data, repaired };

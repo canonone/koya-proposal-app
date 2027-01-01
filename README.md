@@ -44,3 +44,21 @@ The rest (`ANTHROPIC_API_KEY`, `EMAIL_PROVIDER`, `SMTP_*`, `RESEND_API_KEY`, `AP
 - Every run writes a `generate` event (model, tokens, latency, attempts, fallback used, failure reason).
 - To test the fallback, blank `ANTHROPIC_API_KEY` in `.env.local`, restart the dev server and press Generate on a new proposal.
 - Unit tests mock Claude (`npm test`); none call the real API.
+
+## Step 4: editing, regeneration, versions, dismissals
+
+**Run the migration first.** Review `supabase/migrations/0002_section_versions.sql`, then run it in the Supabase SQL editor (after `0001`). It adds `save_section_version` and `set_current_section_version`, which lock the proposal row so two quick saves cannot leave two current versions. Both are executable by `service_role` only.
+
+On `/proposals/[id]`, the owning salesperson can, while the status is `draft` or `changes_requested`:
+
+- **Edit** a section's markdown. Saving creates a new version (source `manual`).
+- **Regenerate** one section with an optional instruction (up to 500 characters). Only that section is asked of Claude, with the intake, materials and the current proposal as context. Two attempts at most. If both fail, the current version is kept, the error is shown and a failure event is written. Template text is never substituted.
+- **Make current** on an earlier version (undo). Versions are never deleted.
+- **Dismiss** an `unsupported_number` or `other_placeholder` finding, with an optional reason. A `gap` (`[TO CONFIRM: <intake field>]`) cannot be dismissed; edit the text to remove it.
+- **Edit intake** (`/proposals/[id]/edit`). Sections are not changed; the page shows "Intake changed after generation; regenerate sections to apply it".
+
+After each change, only that section's gaps and warnings are recomputed (pricing amounts must still match `estimated_pricing`). Dismissals on a section are cleared when its text changes.
+
+Approvers, non-owners, and proposals in `pending_approval`, `sending`, `sent` or `send_failed` are refused on the server. Changing an `approved` proposal returns it to `draft` and clears `approved_by`, `approved_at` and `approval_comment`.
+
+Tests: `npm test` (Claude mocked; an in-memory store mimics the SQL locking).

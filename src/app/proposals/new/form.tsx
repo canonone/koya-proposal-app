@@ -6,13 +6,27 @@ import { INTAKE_FIELDS } from "@/lib/validation/intake";
 
 const inputCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900";
 
-export function IntakeForm({ defaultSalesperson }: { defaultSalesperson: string }) {
-  const [state, action, pending] = useActionState<CreateState, FormData>(createProposal, {});
+type Props = {
+  defaultSalesperson: string;
+  /** Defaults to creating a new proposal. The edit page passes its own action. */
+  formAction?: (prev: CreateState, formData: FormData) => Promise<CreateState>;
+  initialValues?: Record<string, string>;
+  submitLabel?: string;
+  /** Hidden fields, for example the proposal id when editing. */
+  hidden?: Record<string, string>;
+  withMaterials?: boolean;
+};
+
+export function IntakeForm({
+  defaultSalesperson, formAction = createProposal, initialValues, submitLabel = "Save proposal", hidden, withMaterials = true,
+}: Props) {
+  const [state, action, pending] = useActionState<CreateState, FormData>(formAction, { values: initialValues });
   const v = state.values ?? {};
   const errs = state.fieldErrors ?? {};
 
   return (
     <form action={action} className="space-y-5">
+      {Object.entries(hidden ?? {}).map(([k, val]) => <input key={k} type="hidden" name={k} value={val} />)}
       {state.error && (
         <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <strong>Failed at step &ldquo;{state.error.step}&rdquo;:</strong> {state.error.message}
@@ -46,6 +60,7 @@ export function IntakeForm({ defaultSalesperson }: { defaultSalesperson: string 
         );
       })}
 
+      {withMaterials && (
       <fieldset className="space-y-3 rounded border border-gray-200 bg-white p-4">
         <legend className="px-1 text-sm font-semibold text-gray-900">Supporting material (optional)</legend>
         <label className="block text-sm font-medium text-gray-800">
@@ -59,10 +74,11 @@ export function IntakeForm({ defaultSalesperson }: { defaultSalesperson: string 
         </label>
         {state.error && <p className="text-xs text-gray-600">If saving failed, choose your files again.</p>}
       </fieldset>
+      )}
 
       <button type="submit" disabled={pending}
         className="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-60">
-        {pending ? "Saving..." : "Save proposal"}
+        {pending ? "Saving..." : submitLabel}
       </button>
     </form>
   );

@@ -34,6 +34,9 @@ export const ModelReplySchema = z.object({
 });
 export type ModelReply = z.infer<typeof ModelReplySchema>;
 
+/** Reply to a single-section regeneration. */
+export const SectionReplySchema = z.object({ content_md: z.string().trim().min(1, "content_md is empty") });
+
 export type IntakeData = {
   client_name: string | null; client_email: string | null; company_name: string | null;
   date_of_call: string | null; salesperson_name: string | null; client_needs_summary: string | null;
@@ -58,8 +61,11 @@ export const INTAKE_FIELD_NAMES = [
  */
 export type Finding =
   | { type: "gap"; section: string; field: string; message: string }
-  | { type: "other_placeholder"; section: string; field: string; message: string }
-  | { type: "unsupported_number"; section: string; value: string; message: string };
+  | { type: "other_placeholder"; section: string; field: string; message: string; dismissed?: Dismissal }
+  | { type: "unsupported_number"; section: string; value: string; message: string; dismissed?: Dismissal };
+
+/** A warning the salesperson has accepted. 'gap' entries can never be dismissed. */
+export type Dismissal = { reason: string | null; by: string; at: string };
 
 export type ModelCallResult = {
   text: string;
