@@ -1,9 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireSession } from "@/lib/session";
 import { createSupabaseStore } from "@/lib/sections/store";
 import { ApprovalError, submitForApproval } from "@/lib/approval/service";
+import { createNotifyDeps } from "@/lib/approval/notify-deps";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,7 +18,9 @@ export async function submitProposal(formData: FormData) {
   let notice: string;
   let ok = false;
   try {
-    const r = await submitForApproval({ store: createSupabaseStore() }, { id: user.id, role, email }, id);
+    const r = await submitForApproval(
+      { store: createSupabaseStore(), notify: createNotifyDeps(), schedule: (fn) => after(fn) },
+      { id: user.id, role, email }, id);
     notice = ["Submitted for approval. Waiting for a manager.", ...r.warnings].join("\n");
     ok = r.warnings.length === 0;
   } catch (err) {

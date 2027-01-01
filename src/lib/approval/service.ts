@@ -7,6 +7,7 @@ import { buildSourceText, checkNumbers, scanPlaceholders } from "../generation/c
 import { clearLastError } from "../last-error";
 import { SECTION_KEYS, SECTION_TITLES, type Finding, type MaterialData } from "../generation/types";
 import type { Actor, EventInput, ProposalRow, SectionRow } from "../sections/service";
+import { notifyManagers, type NotifyDeps } from "./notify";
 
 export type ApprovalStep = "submit" | "approve" | "reject";
 
@@ -24,7 +25,13 @@ export interface ApprovalStore {
   logEvent(e: EventInput): Promise<string | null>;
 }
 
-export type ApprovalDeps = { store: ApprovalStore; now?: () => Date };
+export type ApprovalDeps = {
+  store: ApprovalStore; now?: () => Date;
+  /** When set, managers are emailed after a successful submit (best effort, never fails the submit). */
+  notify?: NotifyDeps;
+  /** Runs the notification later (for example Next's after()). Without it the notification is awaited inline. */
+  schedule?: (fn: () => Promise<void>) => void;
+};
 
 export type ApprovalErrorCode = "forbidden" | "status" | "validation" | "not_found" | "blocked" | "conflict" | "failed";
 
@@ -222,6 +229,16 @@ export async function submitForApproval(deps: ApprovalDeps, actor: Actor, propos
         dismissed: recheck.keptDismissals, recheck: recheckDetails,
       },
     });
+    if (deps.notify) {
+      const notify = deps.notify;
+      const run = () => notifyManagers(notify, (e) => deps.store.logEvent(e), actor.id, updated, round);
+      try {
+        if (deps.schedule) deps.schedule(run); else await run();
+      } catch (e) {
+        // notifyManagers never throws; this only guards the scheduler. The submit has already succeeded.
+        console.error(JSON.stringify({ level: "error", event: "notify_managers_schedule_failed", proposalId, message: e instanceof Error ? e.message : String(e) }));
+      }
+    }
     return { round, versions, warnings: logErr ? [logErr] : [] };
   });
 }

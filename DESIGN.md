@@ -114,6 +114,7 @@ After the call:
 - Reject returns it to `changes_requested` with the comment shown to the salesperson.
 - Approve sets `approved_by`, `approved_at` and `approval_comment`. It does not change `approval_round`, so the send idempotency key `<proposal_id>-<approval_round>` stays the same from submit through sending.
 - Server rules: the creator cannot approve, and nothing can be sent unless the status is `approved` or `send_failed`.
+- After a successful submit, every manager with an email address is emailed (subject "Proposal awaiting approval: <company>", link to `APP_BASE_URL/proposals/<id>`). Best effort, run after the response, at most once per `approval_round`; it never fails or delays the submit. The outcome is logged as a `submit` event with `details.event = "notify_managers"` (the event `step` check constraint is unchanged).
 
 ## 9. Document and client link
 
