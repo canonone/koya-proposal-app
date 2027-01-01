@@ -121,7 +121,7 @@ test("1. signed-out redirect and wrong password", async ({ browser }) => {
 
 // ---------- 2 ----------
 test("2. roles shown and sign out works", async ({ browser }) => {
-  for (const [who, role, n] of [[SALES, "salesperson", "a"], [APPROVER, "approver", "b"]] as const) {
+  for (const [who, role, n] of [[SALES, "salesperson", "a"], [APPROVER, "manager", "b"]] as const) {
     const { ctx, page } = await newContext(browser, `case2-${role}`);
     await signIn(page, who);
     await expect(page.getByText(who.email)).toBeVisible();
@@ -270,16 +270,16 @@ test("7. invalid materials are rejected with clear messages", async ({ browser }
 });
 
 // ---------- 8 ----------
-test("8. approver sees and opens the proposal; unknown id shows not-found", async ({ browser }) => {
+test("8. manager sees and opens the proposal; unknown id shows not-found", async ({ browser }) => {
   const { ctx, page } = await newContext(browser, "case8");
   await signIn(page, APPROVER);
   await expect(page.getByRole("link", { name: CLIENT, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "New proposal" })).toHaveCount(0);
-  await shot(page, "08a-approver-list");
+  await shot(page, "08a-manager-list");
   await page.getByRole("link", { name: CLIENT, exact: true }).click();
   await expect(page).toHaveURL(proposalUrl);
   await expect(page.getByRole("heading", { name: COMPANY, exact: true })).toBeVisible();
-  await shot(page, "08b-approver-detail");
+  await shot(page, "08b-manager-detail");
 
   await page.goto("/proposals/3f2b8c1e-9d4a-4e6b-8a77-0c5d1e2f3a4b");
   await expect(page.getByRole("heading", { name: "Proposal not found" })).toBeVisible();

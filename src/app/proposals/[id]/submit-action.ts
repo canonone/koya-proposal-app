@@ -17,7 +17,7 @@ export async function submitProposal(formData: FormData) {
   let ok = false;
   try {
     const r = await submitForApproval({ store: createSupabaseStore() }, { id: user.id, role, email }, id);
-    notice = ["Submitted for approval. Waiting for an approver.", ...r.warnings].join("\n");
+    notice = ["Submitted for approval. Waiting for a manager.", ...r.warnings].join("\n");
     ok = r.warnings.length === 0;
   } catch (err) {
     const step = err instanceof ApprovalError ? err.step : "submit";

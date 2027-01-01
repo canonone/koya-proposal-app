@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import { clearLastError } from "@/lib/last-error";
+import { mayPerform } from "@/lib/roles";
 import { callClaude } from "@/lib/generation/claude";
 import { generateProposal } from "@/lib/generation/generate";
 import type { IntakeData } from "@/lib/generation/types";
@@ -14,7 +15,7 @@ const STEP = "generate";
 
 /** Generate the six sections. Owner only, only when the proposal has no sections yet. */
 export async function generateSections(formData: FormData) {
-  const { user } = await requireSession();
+  const { user, role } = await requireSession();
   const id = String(formData.get("proposal_id") ?? "");
   if (!UUID_RE.test(id)) redirect("/proposals");
   const back = (notice?: string) => redirect(`/proposals/${id}${notice ? `?notice=${encodeURIComponent(notice.slice(0, 1500))}` : ""}`);
@@ -42,6 +43,9 @@ export async function generateSections(formData: FormData) {
     const { data: p, error } = await admin.from("proposals").select("*").eq("id", id).maybeSingle();
     if (error) throw new Error(error.message);
     if (!p || p.created_by !== user.id) redirect("/proposals");
+    if (!mayPerform(role, "generate")) {
+      return fail("Only a salesperson can generate proposal text.", {}, false);
+    }
     if (!["draft", "changes_requested"].includes(p.status)) {
       return fail(`Cannot generate while the proposal is "${p.status}".`, {}, false);
     }

@@ -33,7 +33,7 @@ export class FakeDeliveryStore extends FakeStore implements DeliveryStore, Clien
   /** Writes the 'approve' event with the current version of every section, as step 5 does. */
   recordApproval() {
     const versions = Object.fromEntries(SECTION_KEYS.map((k) => [k, this.current(k).version]));
-    this.events.push({ proposalId: "p1", step: "approve", outcome: "success", message: "Approved", actorId: "user-approver", details: { versions } });
+    this.events.push({ proposalId: "p1", step: "approve", outcome: "success", message: "Approved", actorId: "user-manager", details: { versions } });
   }
 
   /** Adds a newer version of a section (as an edit would), making it current. */

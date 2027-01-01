@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { intake } from "../generation/fixtures";
 import { SECTION_KEYS, type CallModel, type Finding, type MaterialData } from "../generation/types";
-import { APPROVER, FakeStore, OTHER_SALESPERSON, OWNER } from "./fake-store";
+import { MANAGER, FakeStore, OTHER_SALESPERSON, OWNER } from "./fake-store";
 import {
   dismissFinding, makeVersionCurrent, recomputeSectionFindings, regenerateSection, saveManualEdit,
   SectionError, updateIntake, type Actor, type Deps,
@@ -172,7 +172,7 @@ describe("manual edit and undo", () => {
 });
 
 describe("who and when", () => {
-  const attempts: [string, Actor][] = [["an approver", APPROVER], ["a salesperson who does not own it", OTHER_SALESPERSON]];
+  const attempts: [string, Actor][] = [["a manager", MANAGER], ["a salesperson who does not own it", OTHER_SALESPERSON]];
 
   it.each(attempts)("refuses edit, regenerate, undo and dismiss for %s", async (_n, actor) => {
     const { store, deps, callModel } = setup({ gaps: [{ type: "unsupported_number", section: "pricing", value: "7", message: "m" }] });
@@ -210,7 +210,7 @@ describe("who and when", () => {
 
   it("an edit on an approved proposal resets it to draft and says so in the event", async () => {
     const { store, deps } = setup({ status: "approved" });
-    Object.assign(store.proposal, { approved_by: "user-approver", approved_at: "2027-01-01", approval_comment: "ok" });
+    Object.assign(store.proposal, { approved_by: "user-manager", approved_at: "2027-01-01", approval_comment: "ok" });
     await saveManualEdit(deps, OWNER, "p1", "pricing", "Changed after approval.");
     expect(store.proposal).toMatchObject({ status: "draft", approved_by: null, approved_at: null, approval_comment: null });
     expect(store.events.find((e) => e.step === "edit")!.message).toMatch(/Approval cleared: the proposal returned to draft/);

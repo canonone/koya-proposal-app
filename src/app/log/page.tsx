@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
-import { profileEmails } from "@/lib/approval/people";
+import { profileLabels } from "@/lib/approval/people";
+import { canOpenAdmin } from "@/lib/roles";
 import {
   applyPlan, buildLogPlan, logHref, LOG_STEPS, parseLogParams, searchFilter, splitPage, utcSeconds, type LogFilters,
 } from "@/lib/log/query";
@@ -28,8 +29,11 @@ function Pager({ f, hasNext }: { f: LogFilters; hasNext: boolean }) {
 async function Content({ searchParams }: { searchParams: SP }) {
   const f = parseLogParams(await searchParams);
   // The signed-in user's own client: row-level security decides what is visible
-  // (salespeople: events of their own proposals; approvers: all).
-  const { supabase } = await requireSession();
+  // (for an admin, all events). The page is technical detail, so it is admin only.
+  const { supabase, role } = await requireSession();
+  if (!canOpenAdmin(role)) {
+    return <p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">The log is for admins only. Your proposal page has an Activity panel.</p>;
+  }
 
   let matching: string[] | null = null;
   if (f.q) {
@@ -56,7 +60,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
     ? await supabase.from("proposals").select("id, client_name, company_name").in("id", proposalIds)
     : { data: [] };
   const label = new Map((props ?? []).map((p) => [p.id as string, `${p.client_name || "(no name)"} / ${p.company_name || "(no company)"}`]));
-  const emails = f.tab === "events" ? await profileEmails((rows as EventRow[]).map((r) => r.actor_id ?? "")) : {};
+  const emails = f.tab === "events" ? await profileLabels((rows as EventRow[]).map((r) => r.actor_id ?? "")) : {};
 
   return (
     <div className="space-y-4">

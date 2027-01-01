@@ -6,11 +6,11 @@ import { profileNames } from "@/lib/approval/people";
 async function Content({ searchParams }: { searchParams: Promise<{ notice?: string; ok?: string }> }) {
   const { notice, ok } = await searchParams;
   const { supabase, role } = await requireSession();
-  if (role !== "approver") {
-    return <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">Only approvers can see the approval queue.</p>;
+  if (role !== "manager") {
+    return <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">Only managers can see the approval queue.</p>;
   }
 
-  // RLS: an approver sees every proposal.
+  // RLS: a manager sees every proposal.
   const { data: pending, error } = await supabase
     .from("proposals").select("id, client_name, company_name, salesperson_name, created_by, approval_round")
     .eq("status", "pending_approval");

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { intake } from "../generation/fixtures";
 import type { SendEmail } from "../email/types";
-import { APPROVER, OTHER_SALESPERSON, OWNER } from "../sections/fake-store";
+import { MANAGER, OTHER_SALESPERSON, OWNER } from "../sections/fake-store";
 import { FakeDeliveryStore, TOKEN } from "./fake-store";
 import { DeliveryError, IN_PROGRESS, sendToClient, type DeliveryDeps } from "./service";
 
@@ -60,8 +60,8 @@ describe("send to client", () => {
     expect(store.proposal.status).toBe("sent");
   });
 
-  it("is refused for an approver, a non-owner salesperson and every wrong status, and sends nothing", async () => {
-    for (const actor of [APPROVER, OTHER_SALESPERSON]) {
+  it("is refused for a manager, a non-owner salesperson and every wrong status, and sends nothing", async () => {
+    for (const actor of [MANAGER, OTHER_SALESPERSON]) {
       const { store, sendEmail, deps } = setup();
       expect((await refusal(sendToClient(deps, actor, "p1"))).code).toBe("forbidden");
       expect(sendEmail).not.toHaveBeenCalled();

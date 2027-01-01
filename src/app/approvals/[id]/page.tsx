@@ -6,7 +6,7 @@ import { PendingButton } from "@/components/PendingButton";
 import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
 import { MAX_COMMENT } from "@/lib/approval/service";
-import { profileNames } from "@/lib/approval/people";
+import { profileLabels } from "@/lib/approval/people";
 import { FindingsPanel, SectionCard, type SectionVersion } from "@/app/proposals/[id]/sections-view";
 import { approveAction, requestChangesAction } from "./actions";
 
@@ -26,7 +26,7 @@ async function Review({ params, searchParams }: {
   const { id } = await params;
   const { notice } = await searchParams;
   const { supabase, user, role } = await requireSession();
-  if (role !== "approver") return <Message>Only approvers can review proposals here.</Message>;
+  if (role !== "manager") return <Message>Only managers can review proposals here.</Message>;
   if (!UUID_RE.test(id)) return <Message>Proposal not found.</Message>;
 
   const { data: p } = await supabase.from("proposals").select("*").eq("id", id).maybeSingle();
@@ -42,7 +42,7 @@ async function Review({ params, searchParams }: {
   const current = (versionRows ?? []) as SectionVersion[];
   const sections = SECTION_KEYS.flatMap((k) => current.filter((r) => r.section_key === k));
   const findings = (p.gaps ?? []) as Finding[];
-  const names = await profileNames([p.created_by as string]);
+  const names = await profileLabels([p.created_by as string]);
   const submittedBy = names[p.created_by as string] ?? (p.salesperson_name as string);
   const isCreator = p.created_by === user.id;
   const pending = p.status === "pending_approval";
@@ -87,7 +87,7 @@ async function Review({ params, searchParams }: {
           </form>
         </section>
       ) : pending ? (
-        <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">You created this proposal, so you cannot decide on it. Another approver must do that.</p>
+        <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">You created this proposal, so you cannot decide on it. Another manager must do that.</p>
       ) : (
         <p className="rounded border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800">
           This proposal is &ldquo;{String(p.status).replace(/_/g, " ")}&rdquo;, so it is no longer waiting for a decision.

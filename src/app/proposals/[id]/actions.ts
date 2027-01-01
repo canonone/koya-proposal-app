@@ -4,15 +4,18 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addMaterials } from "@/lib/materials";
+import { mayPerform } from "@/lib/roles";
 import { selectedFiles, validateSubmitTotal } from "@/lib/validation/files";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function addMaterial(formData: FormData) {
-  const { user } = await requireSession();
+  const { user, role } = await requireSession();
   const id = String(formData.get("proposal_id") ?? "");
   const back = (notice: string) => redirect(`/proposals/${id}?notice=${encodeURIComponent(notice.slice(0, 1500))}`);
   if (!UUID_RE.test(id)) redirect("/proposals");
+  // Only salespeople change proposals (admins and managers are read-only here), whatever the row says.
+  if (!mayPerform(role, "add_material")) back("Only the salesperson who owns a proposal can add material.");
 
   const { data: p, error: loadErr } = await createAdminClient()
     .from("proposals").select("created_by, status").eq("id", id).maybeSingle();

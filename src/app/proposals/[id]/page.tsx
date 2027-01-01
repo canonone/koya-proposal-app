@@ -9,6 +9,8 @@ import { submitProposal } from "./submit-action";
 import { sendProposal } from "./send-action";
 import { sendProgress, staleMessage } from "@/lib/delivery/stale";
 import { formatUtc } from "@/lib/last-error";
+import { profileLabels } from "@/lib/approval/people";
+import { canOpenAdmin } from "@/lib/roles";
 import { ActivityPanel, type ActivityEvent } from "./activity-panel";
 import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
@@ -41,7 +43,7 @@ async function Detail({ params, searchParams }: {
   const { supabase, user, role } = await requireSession();
   if (!UUID_RE.test(id)) return <NotFound />;
 
-  // RLS: a salesperson gets only their own row, an approver any row.
+  // RLS: a salesperson gets only their own row, a manager or admin any row.
   const { data: p } = await supabase.from("proposals").select("*").eq("id", id).maybeSingle();
   if (!p) return <NotFound />;
   const { data: materials } = await supabase
@@ -62,18 +64,24 @@ async function Detail({ params, searchParams }: {
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   // Who approved or asked for changes last (the owner can read the events of their own proposals).
   const { data: decisionEvent } = await supabase
-    .from("proposal_events").select("step, created_at, details")
+    .from("proposal_events").select("step, created_at, details, actor_id")
     .eq("proposal_id", id).in("step", ["approve", "reject"]).eq("outcome", "success")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   const { data: activity } = await supabase
-    .from("proposal_events").select("id, step, outcome, message, created_at")
+    .from("proposal_events").select("id, step, outcome, message, created_at, actor_id")
     .eq("proposal_id", id).order("created_at", { ascending: false }).limit(15);
+  // "Full name (email)" for the people named on this page (service role; the session was checked above).
+  const labels = await profileLabels([
+    ...(activity ?? []).map((e) => (e.actor_id as string | null) ?? ""),
+    (decisionEvent?.actor_id as string | null) ?? "", (p.created_by as string) ?? "",
+  ]);
   const { data: sendEvent } = await supabase
     .from("proposal_events").select("details")
     .eq("proposal_id", id).eq("step", "send").eq("outcome", "success")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   const sentVia = ((sendEvent?.details ?? {}) as { provider?: string; to?: string });
-  const decisionBy = ((decisionEvent?.details ?? {}) as { by_email?: string | null }).by_email || "an approver";
+  const decisionBy = (decisionEvent?.actor_id && labels[decisionEvent.actor_id as string])
+    || ((decisionEvent?.details ?? {}) as { by_email?: string | null }).by_email || "a manager";
   const gen = (genEvent?.details ?? {}) as {
     model?: string; used_fallback?: boolean; failure_reason?: string; materials_truncated?: boolean;
   };
@@ -114,8 +122,8 @@ async function Detail({ params, searchParams }: {
 
       {p.status === "pending_approval" && (
         <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <strong>Waiting for approval.</strong> The proposal is read-only until an approver responds.
-          {role === "approver" && p.created_by !== user.id && (
+          <strong>Waiting for approval.</strong> The proposal is read-only until a manager responds.
+          {role === "manager" && p.created_by !== user.id && (
             <> <Link href={`/approvals/${id}`} className="underline">Review and decide</Link></>
           )}
         </div>
@@ -286,7 +294,11 @@ async function Detail({ params, searchParams }: {
         </>
       )}
 
-      <ActivityPanel proposalId={id} events={(activity ?? []) as ActivityEvent[]} />
+      <ActivityPanel
+        proposalId={id}
+        showLogLink={canOpenAdmin(role)}
+        events={(activity ?? []).map((e) => ({ id: e.id, step: e.step, outcome: e.outcome, message: e.message, created_at: e.created_at, who: e.actor_id ? labels[e.actor_id as string] ?? null : null })) as ActivityEvent[]}
+      />
     </main>
   );
 }

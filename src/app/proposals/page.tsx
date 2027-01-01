@@ -1,15 +1,21 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
+import { profileLabels } from "@/lib/approval/people";
+import { canSeeAllProposals } from "@/lib/roles";
 import { StatusBadge } from "@/components/StatusBadge";
 import { signOut } from "../login/actions";
 
 async function Content() {
   const { supabase, email, role } = await requireSession();
-  // RLS decides what is returned: own proposals for a salesperson, all for an approver.
+  // RLS decides what is returned: own proposals for a salesperson, all for a manager (an admin also reads all, read-only).
   const { data: proposals, error } = await supabase
-    .from("proposals").select("id, client_name, company_name, status, created_at")
+    .from("proposals").select("id, client_name, company_name, status, created_at, created_by")
     .order("created_at", { ascending: false });
+
+  // Managers and admins see everyone's proposals, so they get an Owner column ("Full name (email)").
+  const showOwner = canSeeAllProposals(role);
+  const owners = showOwner ? await profileLabels((proposals ?? []).map((p) => p.created_by as string)) : {};
 
   return (
     <>
@@ -36,7 +42,7 @@ async function Content() {
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-gray-300 text-gray-700">
-              <th className="py-2">Client</th><th>Company</th><th>Status</th><th>Created</th>
+              <th className="py-2">Client</th><th>Company</th>{showOwner && <th>Owner</th>}<th>Status</th><th>Created</th>
             </tr>
           </thead>
           <tbody>
@@ -44,6 +50,7 @@ async function Content() {
               <tr key={p.id} className="border-b border-gray-200 text-gray-900">
                 <td className="py-2"><Link href={`/proposals/${p.id}`} className="underline">{p.client_name || "(no name)"}</Link></td>
                 <td>{p.company_name}</td>
+                {showOwner && <td className="break-all pr-2">{owners[p.created_by as string] ?? "(unknown)"}</td>}
                 <td><StatusBadge status={p.status} /></td>
                 <td>{String(p.created_at).slice(0, 10)}</td>
               </tr>

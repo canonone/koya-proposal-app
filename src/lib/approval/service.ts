@@ -233,13 +233,13 @@ async function decide(deps: ApprovalDeps, actor: Actor, proposalId: string, kind
   const step: ApprovalStep = kind;
   return guarded(deps, actor, proposalId, step, async () => {
     const verb = kind === "approve" ? "approve" : "request changes on";
-    if (actor.role !== "approver") {
+    if (actor.role !== "manager") {
       // Checked before loading, so a salesperson learns nothing about the proposal.
-      await fail(deps, actor, proposalId, step, { code: "forbidden", message: `Only an approver can ${verb} a proposal.` });
+      await fail(deps, actor, proposalId, step, { code: "forbidden", message: `Only a manager can ${verb} a proposal.` });
     }
     const p = await load(deps, proposalId, step);
     if (p.created_by === actor.id) {
-      await fail(deps, actor, proposalId, step, { code: "forbidden", message: `You created this proposal, so you cannot ${verb} it. Another approver must do it.` });
+      await fail(deps, actor, proposalId, step, { code: "forbidden", message: `You created this proposal, so you cannot ${verb} it. Another manager must do it.` });
     }
     if (p.status !== "pending_approval") {
       await fail(deps, actor, proposalId, step, {

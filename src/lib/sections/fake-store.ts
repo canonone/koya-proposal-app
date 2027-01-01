@@ -6,8 +6,8 @@ import type { EventInput, ProposalRow, SectionRow, SectionStore } from "./servic
 
 export const OWNER = { id: "user-owner", role: "salesperson" };
 export const OTHER_SALESPERSON = { id: "user-other", role: "salesperson" };
-export const APPROVER = { id: "user-approver", role: "approver", email: "approver@example.test" };
-export const APPROVER_2 = { id: "user-approver-2", role: "approver", email: "approver2@example.test" };
+export const MANAGER = { id: "user-manager", role: "manager", email: "manager@example.test" };
+export const MANAGER_2 = { id: "user-manager-2", role: "manager", email: "manager2@example.test" };
 
 export class FakeStore implements SectionStore, ApprovalStore {
   proposal: ProposalRow;

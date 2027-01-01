@@ -2,7 +2,9 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export type Role = "salesperson" | "approver";
+import { isRole, type Role } from "@/lib/roles";
+
+export type { Role };
 
 /** Verified session on the server. Redirects to /login when signed out. */
 export async function requireSession() {
@@ -15,7 +17,7 @@ export async function requireSession() {
     supabase,
     user,
     email: user.email ?? "",
-    fullName: (profile?.full_name as string | undefined) ?? user.email ?? "",
-    role: (profile?.role as Role | undefined) ?? null,
+    fullName: (profile?.full_name as string | undefined) || user.email || "",
+    role: isRole(profile?.role) ? profile.role : null,
   };
 }

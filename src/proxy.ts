@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicPath } from "@/lib/auth/paths";
 
 // Next.js 16 renamed "middleware" to "proxy"; same behaviour.
 export async function proxy(request: NextRequest) {
@@ -26,7 +27,8 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const { pathname } = request.nextUrl;
 
-  if (!user && pathname !== "/login") {
+  // Password reset pages and the link handler are reachable signed out (and /reset-password through the recovery session).
+  if (!user && !isPublicPath(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";

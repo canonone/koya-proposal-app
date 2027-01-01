@@ -4,7 +4,7 @@ import type { CallModel } from "./generation/types";
 import { clearLastError, formatUtc, isClearedBy } from "./last-error";
 import { FakeDeliveryStore } from "./delivery/fake-store";
 import { sendToClient } from "./delivery/service";
-import { APPROVER, FakeStore, OWNER } from "./sections/fake-store";
+import { MANAGER, FakeStore, OWNER } from "./sections/fake-store";
 import { regenerateSection, saveManualEdit, updateIntake, type Deps } from "./sections/service";
 import { approveProposal, requestChanges, submitForApproval } from "./approval/service";
 
@@ -86,12 +86,12 @@ describe("last_error is cleared by the next success of the same step, and only t
   it("approve / reject: either decision clears a decision error, not a submit error", async () => {
     const a = new FakeStore(intake, "pending_approval");
     (a.proposal as Record<string, unknown>).last_error = err("approve");
-    await requestChanges({ store: a, now: NOW }, APPROVER, "p1", "Please fix the price.");
+    await requestChanges({ store: a, now: NOW }, MANAGER, "p1", "Please fix the price.");
     expect(lastError(a)).toBeNull();
 
     const b = new FakeStore(intake, "pending_approval");
     (b.proposal as Record<string, unknown>).last_error = err("submit");
-    await approveProposal({ store: b, now: NOW }, APPROVER, "p1", "");
+    await approveProposal({ store: b, now: NOW }, MANAGER, "p1", "");
     expect(lastError(b)).toEqual(err("submit"));
   });
 
