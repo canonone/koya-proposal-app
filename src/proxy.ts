@@ -3,6 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Next.js 16 renamed "middleware" to "proxy"; same behaviour.
 export async function proxy(request: NextRequest) {
+  // The public client page /p/<token> needs no sign-in.
+  if (request.nextUrl.pathname.startsWith("/p/")) return NextResponse.next({ request });
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -37,7 +40,6 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-// Public client page /p/<token> (step 6) will be excluded here when it is built.
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

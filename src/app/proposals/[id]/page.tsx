@@ -6,6 +6,8 @@ import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { addMaterial } from "./actions";
 import { generateSections } from "./generate-action";
 import { submitProposal } from "./submit-action";
+import { sendProposal } from "./send-action";
+import { STALE_MS } from "@/lib/delivery/service";
 import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
 import { FindingsPanel, SectionCard, type SectionVersion } from "./sections-view";
@@ -14,6 +16,11 @@ import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inputCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
+
+/** True when a "sending" claim is older than the 5-minute recovery window. */
+function isStale(updatedAt: string): boolean {
+  return Date.now() - new Date(updatedAt).getTime() > STALE_MS;
+}
 
 function NotFound() {
   return (
@@ -58,6 +65,11 @@ async function Detail({ params, searchParams }: {
     .from("proposal_events").select("step, created_at, details")
     .eq("proposal_id", id).in("step", ["approve", "reject"]).eq("outcome", "success")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: sendEvent } = await supabase
+    .from("proposal_events").select("details")
+    .eq("proposal_id", id).eq("step", "send").eq("outcome", "success")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const sentVia = ((sendEvent?.details ?? {}) as { provider?: string; to?: string });
   const decisionBy = ((decisionEvent?.details ?? {}) as { by_email?: string | null }).by_email || "an approver";
   const gen = (genEvent?.details ?? {}) as {
     model?: string; used_fallback?: boolean; failure_reason?: string; materials_truncated?: boolean;
@@ -65,6 +77,9 @@ async function Detail({ params, searchParams }: {
   const findings = ((p.gaps ?? []) as Finding[]);
   const usedFallback = sections.some((x) => x.content.startsWith(FALLBACK_LABEL));
   const isOwner = p.created_by === user.id;
+  const baseUrl = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
+  const clientLink = `${baseUrl}/p/${p.share_token}`;
+  const sendingStale = p.status === "sending" && isStale(p.updated_at as string);
   const canEdit = isOwner && role === "salesperson" && ["draft", "changes_requested"].includes(p.status);
   // Intake was changed after the sections were generated, and some section is older than that change.
   const lastIntakeChange = (intakeEvents ?? []).find((e) => (e.details as { after_generation?: boolean } | null)?.after_generation)?.created_at;
@@ -112,6 +127,46 @@ async function Detail({ params, searchParams }: {
         <div role="status" className="whitespace-pre-line rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900">
           <strong>Approved by {decisionBy} on {p.approved_at ? String(p.approved_at).slice(0, 10) : "(date unknown)"}.</strong>
           {p.approval_comment ? <> Comment: {p.approval_comment}</> : null}
+        </div>
+      )}
+
+      {isOwner && role === "salesperson" && ["approved", "send_failed"].includes(p.status) && (
+        <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
+          <h2 className="font-semibold text-gray-900">Send to client</h2>
+          <dl className="space-y-1 text-sm text-gray-900">
+            <div><dt className="inline font-medium text-gray-700">To: </dt><dd className="inline">{p.client_name} &lt;{p.client_email}&gt;</dd></div>
+            <div><dt className="inline font-medium text-gray-700">Subject: </dt><dd className="inline">Proposal for {p.company_name}</dd></div>
+            <div><dt className="inline font-medium text-gray-700">Link: </dt><dd className="inline break-all">{baseUrl ? <a href={clientLink} className="underline">{clientLink}</a> : <span className="text-red-800">APP_BASE_URL is not set</span>}</dd></div>
+          </dl>
+          <form action={sendProposal}>
+            <input type="hidden" name="proposal_id" value={id} />
+            <PendingButton label={p.status === "send_failed" ? "Retry send" : "Send to client"} pendingLabel="Sending..."
+              className="rounded bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-60" />
+          </form>
+          {p.status === "send_failed" && (
+            <p className="text-sm text-gray-600">Retrying reuses the same idempotency key, so the client cannot receive the proposal twice.</p>
+          )}
+        </section>
+      )}
+      {p.status === "sending" && (
+        <div role="status" className="rounded border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+          <strong>Sending...</strong> A send is in progress.
+          {sendingStale && isOwner && role === "salesperson" ? (
+            <form action={sendProposal} className="mt-2">
+              <input type="hidden" name="proposal_id" value={id} />
+              <span className="mr-2">It has been more than 5 minutes, so it may have stopped.</span>
+              <PendingButton label="Retry send" pendingLabel="Sending..." className="rounded bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-60" />
+            </form>
+          ) : " If it does not finish, it can be retried after 5 minutes."}
+        </div>
+      )}
+      {p.status === "sent" && (
+        <div role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+          <strong>Sent to {sentVia.to ?? p.client_email} on {p.sent_at ? String(p.sent_at).slice(0, 10) : "(date unknown)"} via {sentVia.provider ?? "(unknown provider)"}.</strong>
+          {sentVia.provider === "mailtrap" && (
+            <div className="mt-1">Mailtrap sandbox: the email was captured in the Mailtrap inbox, not delivered to the client&apos;s mailbox.</div>
+          )}
+          {isOwner && baseUrl && <div className="mt-1 break-all">Client page: <a href={clientLink} className="underline">{clientLink}</a></div>}
         </div>
       )}
 

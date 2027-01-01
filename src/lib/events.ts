@@ -15,7 +15,8 @@ export async function logEvent(e: {
   outcome: "success" | "failure";
   message: string;
   details?: Record<string, unknown>;
-  actorId: string;
+  /** null for events written by the public client page, where nobody is signed in. */
+  actorId: string | null;
 }): Promise<string | null> {
   try {
     const { error } = await createAdminClient().from("proposal_events").insert({
@@ -30,7 +31,8 @@ export async function logEvent(e: {
     return null;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[log] failed to write ${e.step}/${e.outcome} event for ${e.proposalId}: ${msg}`);
+    // Structured so it can be searched in the server log.
+    console.error(JSON.stringify({ level: "error", event: "proposal_event_write_failed", proposalId: e.proposalId, step: e.step, outcome: e.outcome, message: msg }));
     return `Logging failed: ${msg}`;
   }
 }

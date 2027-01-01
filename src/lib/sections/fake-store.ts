@@ -17,7 +17,7 @@ export class FakeStore implements SectionStore, ApprovalStore {
   patches: Record<string, unknown>[] = [];
   sectionWrites = 0;
   failNextSave: Error | null = null;
-  private lock: Promise<unknown> = Promise.resolve();
+  protected lock: Promise<unknown> = Promise.resolve();
   private clock = 0;
 
   constructor(intake: IntakeData, status = "draft", gaps: Finding[] = []) {
@@ -36,7 +36,7 @@ export class FakeStore implements SectionStore, ApprovalStore {
       content, version, is_current: current, source, instruction, created_at: new Date(1_700_000_000_000 + this.clock++ * 1000).toISOString(),
     };
   }
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
+  protected serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.lock.then(fn, fn);
     this.lock = run.catch(() => undefined);
     return run;
@@ -91,5 +91,5 @@ export class FakeStore implements SectionStore, ApprovalStore {
     this.patches.push(patch);
     Object.assign(this.proposal, patch);
   }
-  async logEvent(e: EventInput) { this.events.push(e); return null; }
+  async logEvent(e: EventInput): Promise<string | null> { this.events.push(e); return null; }
 }

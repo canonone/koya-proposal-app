@@ -16,7 +16,7 @@ export async function NavBar() {
     pending = count ?? 0;
   }
   return (
-    <nav aria-label="Main" className="border-b border-gray-200 bg-white">
+    <nav aria-label="Main" className="border-b border-gray-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-5xl items-center gap-5 px-8 py-2 text-sm">
         <Link href="/proposals" className="font-medium text-gray-900">Proposals</Link>
         {isApprover && (

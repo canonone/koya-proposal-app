@@ -122,7 +122,9 @@ After the call:
   - `mailtrap`: SMTP to a Mailtrap sandbox inbox (used now). Mail is captured, not delivered to real clients.
   - `resend`: Resend API with the idempotency key header. Needs a verified domain (production).
 - The email follows `assets/client-email-template.md`: subject `Proposal for <company>`, with the proposal link, signed by the salesperson.
-- Each attempt writes a `send_attempts` row and a `send` event. On success: `sent`, `sent_at`. On failure: `send_failed`, the error text, and a Retry button.
+- The send is claimed by the SQL function `claim_proposal_send(proposal_id)`, one statement that moves `approved` or `send_failed` (or a `sending` claim older than 5 minutes) to `sending` and returns the row, or null. Only the service role can call it.
+- `EMAIL_FROM` is the sender address for both providers.
+- Each attempt is first written to `send_attempts` as `pending` (before the email is sent), then updated to `success` or `failure`. A unique index allows only one `success` row per idempotency key. Each attempt also writes a `send` event. On success: `sent`, `sent_at`. On failure: `send_failed`, the error text, and a Retry button.
 
 ## 11. Failure handling and logging
 

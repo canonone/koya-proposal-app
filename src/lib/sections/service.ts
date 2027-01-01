@@ -19,10 +19,14 @@ export type SectionRow = {
 export type ProposalRow = IntakeData & {
   id: string; created_by: string; status: string; gaps: Finding[] | null;
   approval_round: number; approved_by: string | null; approved_at: string | null; approval_comment: string | null;
+  share_token?: string; updated_at?: string; sent_at?: string | null;
 };
 export type EventInput = {
-  proposalId: string; step: "edit" | "regenerate" | "intake" | "submit" | "approve" | "reject"; outcome: "success" | "failure";
-  message: string; details?: Record<string, unknown>; actorId: string;
+  proposalId: string; step: "edit" | "regenerate" | "intake" | "submit" | "approve" | "reject" | "document" | "send";
+  outcome: "success" | "failure";
+  message: string; details?: Record<string, unknown>;
+  /** null for events written by the public client page. */
+  actorId: string | null;
 };
 
 export interface SectionStore {
