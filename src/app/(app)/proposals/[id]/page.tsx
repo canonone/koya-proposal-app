@@ -22,7 +22,7 @@ import { sendProgress, staleMessage } from "@/lib/delivery/stale";
 import { formatUtc } from "@/lib/last-error";
 import { profileLabels } from "@/lib/approval/people";
 import { canOpenAdmin } from "@/lib/roles";
-import { ActivityPanel, type ActivityEvent } from "./activity-panel";
+import { ActivityPanel, type ActivityEvent, type ClientResponse } from "./activity-panel";
 import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
 import { FindingsPanel, SectionCard, type SectionVersion } from "./sections-view";
@@ -80,6 +80,18 @@ async function Detail({ params, searchParams }: {
   const { data: activity } = await supabase
     .from("proposal_events").select("id, step, outcome, message, created_at, actor_id")
     .eq("proposal_id", id).order("created_at", { ascending: false }).limit(15);
+  // What the client did on the public page (client_accepted / client_comment events, written with no actor).
+  const { data: clientRows } = await supabase
+    .from("proposal_events").select("id, created_at, details")
+    .eq("proposal_id", id).eq("step", "document").eq("outcome", "success")
+    .in("details->>event", ["client_accepted", "client_comment"]).order("created_at", { ascending: true });
+  const clientResponse: ClientResponse = {
+    acceptedAt: (clientRows ?? []).find((r) => (r.details as { event?: string } | null)?.event === "client_accepted")?.created_at as string ?? null,
+    comments: (clientRows ?? []).flatMap((r) => {
+      const d = r.details as { event?: string; text?: string } | null;
+      return d?.event === "client_comment" && typeof d.text === "string" ? [{ id: r.id as string, at: r.created_at as string, text: d.text }] : [];
+    }),
+  };
   // "Full name (email)" for the people named on this page (service role; the session was checked above).
   const labels = await profileLabels([
     ...(activity ?? []).map((e) => (e.actor_id as string | null) ?? ""),
@@ -330,6 +342,7 @@ async function Detail({ params, searchParams }: {
             <ActivityPanel
               proposalId={id}
               showLogLink={canOpenAdmin(role)}
+              clientResponse={clientResponse}
               events={(activity ?? []).map((e) => ({ id: e.id, step: e.step, outcome: e.outcome, message: e.message, created_at: e.created_at, who: e.actor_id ? labels[e.actor_id as string] ?? null : null })) as ActivityEvent[]}
             />
           </div>

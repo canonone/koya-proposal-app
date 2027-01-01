@@ -3,15 +3,24 @@ import type { Metadata } from "next";
 import ReactMarkdown from "react-markdown";
 import { createDeliveryStore } from "@/lib/delivery/store";
 import { loadClientPage, type ClientPage } from "@/lib/delivery/client-page";
+import { loadReplyState } from "@/lib/delivery/client-reply";
+import { createReplyStore } from "@/lib/delivery/reply-store";
 import { CalendarDays, UserRound } from "lucide-react";
 import { Brand } from "@/components/shell/Brand";
 import { PrintButton } from "./print-button";
+import { ReplyForm } from "./reply-form";
+
+// The reply action sends an email to the salesperson (after the response), so allow the full serverless time.
+export const maxDuration = 60;
 
 // Public page, no sign-in. Never indexed.
 export const metadata: Metadata = {
   title: "Proposal",
   robots: { index: false, follow: false, nocache: true },
 };
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const formatLongDate = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -63,6 +72,13 @@ async function Proposal({ params }: { params: Promise<{ token: string }> }) {
       </Shell>
     );
   }
+  // Accept and comment are offered only while the proposal is "sent". A failure here hides the form; it never hides the proposal.
+  let reply: Awaited<ReturnType<typeof loadReplyState>> | null = null;
+  try {
+    reply = await loadReplyState(createReplyStore(), token);
+  } catch (e) {
+    console.error(JSON.stringify({ level: "error", event: "client_reply_state_failed", message: e instanceof Error ? e.message : String(e) }));
+  }
   return (
     <Shell>
       <article className="rounded-card border border-slate-200 bg-white shadow-card print:rounded-none print:border-0 print:shadow-none">
@@ -83,6 +99,9 @@ async function Proposal({ params }: { params: Promise<{ token: string }> }) {
           ))}
         </div>
       </article>
+      {reply?.canReply && (
+        <ReplyForm token={token} accepted={reply.accepted} acceptedOn={reply.acceptedAt ? formatLongDate(new Date(reply.acceptedAt)) : null} commentsLeft={reply.commentsLeft} />
+      )}
     </Shell>
   );
 }

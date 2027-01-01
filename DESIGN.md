@@ -121,6 +121,7 @@ After the call:
 - The approved proposal is rendered as a clean HTML page at `/p/<share_token>`, using the template structure. It has a print stylesheet, and a **Download PDF** button that opens the browser's print-to-PDF. **This is the baseline and must work.**
 - **Stretch goal:** at approval time the server also generates a PDF copy and stores it in a private bucket, with a download link on the client page. A failure writes a `document` event and shows a retry. If this proves too much during the build, drop it and keep print-to-PDF only.
 - The link is unguessable. It returns "not available" unless the proposal has been approved.
+- **Client reply (status `sent` only):** the page offers "Accept proposal" and an optional comment (plain text, max 1000 characters, at most 5 per proposal). A server action validates the token itself (no login). Accepting is recorded once as an event `client_accepted`; a comment as `client_comment` with its text. Both are `document` events with `details.event` set (the `step` check constraint is unchanged) and do not change the status. The owner is emailed best-effort (failures are events, never errors for the client) and sees "Client accepted on <date>" and the comments in the Activity panel.
 
 ## 10. Email delivery
 
