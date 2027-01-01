@@ -42,6 +42,12 @@ export function createDeliveryStore(): DeliveryStore & ClientPageStore {
       const { error } = await admin.from("proposals").update(patch).eq("id", id);
       if (error) throw new Error(error.message);
     },
+    async getLatestSuccessAttemptId(proposalId) {
+      const { data, error } = await admin.from("send_attempts").select("id")
+        .eq("proposal_id", proposalId).eq("outcome", "success").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data?.id as string | undefined) ?? null;
+    },
     async hasSuccessfulAttempt(key) {
       const { data, error } = await admin.from("send_attempts").select("id").eq("idempotency_key", key).eq("outcome", "success").limit(1);
       if (error) throw new Error(error.message);

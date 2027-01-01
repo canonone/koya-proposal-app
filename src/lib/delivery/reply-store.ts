@@ -41,6 +41,12 @@ export function createReplyStore(): ClientReplyStore {
       const acceptedAt = rows.find((r) => (r.details as { event?: string } | null)?.event === "client_accepted")?.created_at as string | undefined;
       return { acceptedAt: acceptedAt ?? null, commentCount: rows.filter((r) => (r.details as { event?: string } | null)?.event === "client_comment").length };
     },
+    async getLatestSuccessAttemptId(proposalId) {
+      const { data, error } = await admin().from("send_attempts").select("id")
+        .eq("proposal_id", proposalId).eq("outcome", "success").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data?.id as string | undefined) ?? null;
+    },
     async getOwnerEmail(userId) {
       const { data, error } = await admin().from("profiles").select("email").eq("id", userId).maybeSingle();
       if (error) throw new Error(error.message);

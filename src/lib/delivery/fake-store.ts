@@ -77,6 +77,11 @@ export class FakeDeliveryStore extends FakeStore implements DeliveryStore, Clien
       return { ...p };
     });
   }
+  /** The newest successful attempt: the fake keeps attempts in insertion order. */
+  async getLatestSuccessAttemptId(): Promise<string | null> {
+    const ok = this.attempts.filter((a) => a.outcome === "success");
+    return ok.length > 0 ? ok[ok.length - 1].id : null;
+  }
   async hasSuccessfulAttempt(key: string) { return this.attempts.some((a) => a.idempotencyKey === key && a.outcome === "success"); }
   async insertAttempt(a: { proposalId: string; provider: string; to: string; subject: string; idempotencyKey: string }) {
     if (this.failInsertAttempt) throw new Error(this.failInsertAttempt);

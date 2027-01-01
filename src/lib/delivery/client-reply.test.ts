@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { EmailMessage } from "../email/types";
 import { buildClientReplyNotice } from "../email/template";
 import type { EventInput } from "../sections/service";
+import { makeUnlockCookie } from "./link-code";
 import { ActivityPanel } from "../../app/(app)/proposals/[id]/activity-panel";
 import {
-  acceptProposal, ALREADY_ACCEPTED, cleanComment, commentOnProposal, loadReplyState, MAX_CLIENT_COMMENT, MAX_CLIENT_COMMENTS, NOT_OPEN,
+  acceptProposal, ALREADY_ACCEPTED, CODE_NEEDED, cleanComment, commentOnProposal, loadReplyState, MAX_CLIENT_COMMENT, MAX_CLIENT_COMMENTS, NOT_OPEN,
   SAVE_FAILED, type ClientEventKind, type ClientReplyStore, type ReplyDeps, type ReplyTarget,
 } from "./client-reply";
 
@@ -39,6 +40,8 @@ class FakeReplyStore implements ClientReplyStore {
     const mine = this.rows.filter((r) => r.proposalId === proposalId);
     return { acceptedAt: mine.find((r) => r.kind === "client_accepted")?.at ?? null, commentCount: mine.filter((r) => r.kind === "client_comment").length };
   }
+  attemptId: string | null = "att-1";
+  async getLatestSuccessAttemptId() { return this.attemptId; }
   async getOwnerEmail() { return this.ownerEmail; }
   async logEvent(e: EventInput) { this.logged.push(e); return null; }
   count(kind: ClientEventKind) { return this.rows.filter((r) => r.kind === kind).length; }
@@ -258,5 +261,44 @@ describe("failures are contained", () => {
     expect(store.logged[0]).toMatchObject({ outcome: "failure", step: "document" });
     expect(store.logged[0].message).toContain("connection to the database was lost");
     spy.mockRestore();
+  });
+});
+
+describe("access code on replies", () => {
+  const SECRET = "test-secret-not-a-real-key";
+  const withAccess = (cookie: string | undefined) => {
+    const s = setup();
+    s.deps.access = { secret: SECRET, cookie };
+    return s;
+  };
+
+  it("accept and comment need the unlock cookie", async () => {
+    const { store, deps } = withAccess(undefined);
+    expect(await acceptProposal(deps, TOKEN)).toEqual({ ok: false, message: CODE_NEEDED });
+    expect(await commentOnProposal(deps, TOKEN, "Hello")).toEqual({ ok: false, message: CODE_NEEDED });
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("a garbage cookie, a cookie from another token and a cookie from an older attempt are refused", async () => {
+    const otherToken = makeUnlockCookie(SECRET, "b".repeat(48), "att-1");
+    const oldAttempt = makeUnlockCookie(SECRET, TOKEN, "att-0");
+    for (const cookie of ["garbage", otherToken, oldAttempt]) {
+      const { store, deps } = withAccess(cookie);
+      expect((await acceptProposal(deps, TOKEN)).message).toBe(CODE_NEEDED);
+      expect(store.rows).toHaveLength(0);
+    }
+  });
+
+  it("the valid cookie for this token and the latest attempt lets both actions through", async () => {
+    const { store, deps } = withAccess(makeUnlockCookie(SECRET, TOKEN, "att-1"));
+    expect((await acceptProposal(deps, TOKEN)).ok).toBe(true);
+    expect((await commentOnProposal(deps, TOKEN, "Hello")).ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+
+  it("with the feature off (no access setting) replies work as before", async () => {
+    const { deps } = setup();
+    expect(deps.access).toBeUndefined();
+    expect((await acceptProposal(deps, TOKEN)).ok).toBe(true);
   });
 });

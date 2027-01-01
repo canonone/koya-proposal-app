@@ -22,6 +22,8 @@ import { sendProgress, staleMessage } from "@/lib/delivery/stale";
 import { formatUtc } from "@/lib/last-error";
 import { profileLabels } from "@/lib/approval/people";
 import { canOpenAdmin } from "@/lib/roles";
+import { canSeeLinkCode, linkCode } from "@/lib/delivery/link-code";
+import { getLinkSecret } from "@/lib/delivery/link-secret";
 import { ActivityPanel, type ActivityEvent, type ClientResponse } from "./activity-panel";
 import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
@@ -110,6 +112,16 @@ async function Detail({ params, searchParams }: {
   const findings = ((p.gaps ?? []) as Finding[]);
   const usedFallback = sections.some((x) => x.content.startsWith(FALLBACK_LABEL));
   const isOwner = p.created_by === user.id;
+  // Client access code, calculated from the latest successful send attempt (never stored). Owner, managers and admins only.
+  let accessCode: string | null = null;
+  if (canSeeLinkCode({ role: role ?? "", userId: user.id, ownerId: p.created_by as string, status: p.status as string })) {
+    const secret = getLinkSecret();
+    if (secret) {
+      const { data: okAttempt } = await supabase.from("send_attempts").select("id")
+        .eq("proposal_id", id).eq("outcome", "success").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (okAttempt?.id) accessCode = linkCode(secret, okAttempt.id as string);
+    }
+  }
   const baseUrl = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
   const clientLink = `${baseUrl}/p/${p.share_token}`;
   const progress = sendProgress(p.status, p.updated_at as string, new Date());
@@ -267,7 +279,15 @@ async function Detail({ params, searchParams }: {
                 ) : p.status === "approved" ? (
                   <p>Approved. The salesperson who owns it can send it to the client.</p>
                 ) : p.status === "sent" ? (
-                  <p>The proposal has been sent. Nothing more to do.</p>
+                  <>
+                    <p>The proposal has been sent. Nothing more to do.</p>
+                    {accessCode && (
+                      <dl className="rounded-control bg-slate-50 p-3" data-testid="client-access-code">
+                        <dt className="text-xs font-medium text-slate-600">Client access code</dt>
+                        <dd className="mt-0.5 font-mono text-base font-semibold tracking-widest text-slate-900">{accessCode}</dd>
+                      </dl>
+                    )}
+                  </>
                 ) : (
                   <p>Sending is in progress.</p>
                 )}

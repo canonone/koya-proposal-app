@@ -12,12 +12,14 @@
 import { buildClientReplyNotice } from "../email/template";
 import type { SendEmail } from "../email/types";
 import type { EventInput } from "../sections/service";
+import { verifyUnlockCookie } from "./link-code";
 
 export const MAX_CLIENT_COMMENT = 1000;
 export const MAX_CLIENT_COMMENTS = 5;
 export const REPLY_STATUS = "sent";
 export const ALREADY_ACCEPTED = "Already accepted.";
 export const NOT_OPEN = "This proposal is not open for replies. The link may be wrong, or the proposal is no longer available.";
+export const CODE_NEEDED = "Please enter the access code from your email to reply.";
 export const SAVE_FAILED = "Your reply could not be saved because of a problem on our side. Please try again later or contact Koya Talent.";
 
 export type ClientEventKind = "client_accepted" | "client_comment";
@@ -37,6 +39,8 @@ export interface ClientReplyStore {
   deleteEvent(id: string): Promise<void>;
   /** When the first client_accepted event was written, and how many comments exist. */
   getClientState(proposalId: string): Promise<{ acceptedAt: string | null; commentCount: number }>;
+  /** The id of the newest successful send attempt, or null. Only used when the access code is on. */
+  getLatestSuccessAttemptId(proposalId: string): Promise<string | null>;
   /** The email address of the proposal's owner, or null. */
   getOwnerEmail(userId: string): Promise<string | null>;
   /** Returns an error message when the log write fails, otherwise null. Never throws. */
@@ -48,6 +52,8 @@ export type ReplyDeps = {
   sendEmail: SendEmail;
   /** APP_BASE_URL, used for the link in the salesperson's email. */
   baseUrl: string;
+  /** Access code feature. When set, a reply needs the unlock cookie for this token. Undefined means the feature is off. */
+  access?: { secret: string; cookie: string | undefined };
   /** Runs the email later (for example Next's after()). Without it the email is awaited inline. */
   schedule?: (fn: () => Promise<void>) => void;
 };
@@ -76,6 +82,13 @@ async function findOpen(store: ClientReplyStore, token: string): Promise<ReplyTa
   if (!TOKEN_RE.test(token)) return null; // cannot be one of ours: no database call
   const t = await store.findReplyTarget(token);
   return t && t.status === REPLY_STATUS ? t : null;
+}
+
+/** With the access code on, a reply needs the unlock cookie made for this token and the latest successful attempt. */
+async function hasAccess(deps: ReplyDeps, token: string, t: ReplyTarget): Promise<boolean> {
+  if (!deps.access) return true;
+  const attemptId = await deps.store.getLatestSuccessAttemptId(t.id);
+  return !!attemptId && verifyUnlockCookie(deps.access.secret, token, attemptId, deps.access.cookie);
 }
 
 /** What the public page needs to decide what to show. Only for a proposal whose status is "sent". */
@@ -152,6 +165,7 @@ export async function commentOnProposal(deps: ReplyDeps, token: string, rawComme
   try {
     t = await findOpen(deps.store, token);
     if (!t) return { ok: false, message: NOT_OPEN };
+    if (!(await hasAccess(deps, token, t))) return { ok: false, message: CODE_NEEDED };
     const r = await saveComment(deps.store, t, text);
     if (!r.saved) return { ok: false, message: r.reason };
     await scheduleNotice(deps, t, "commented", text);
@@ -170,6 +184,7 @@ export async function acceptProposal(deps: ReplyDeps, token: string, rawComment 
   try {
     t = await findOpen(deps.store, token);
     if (!t) return { ok: false, message: NOT_OPEN };
+    if (!(await hasAccess(deps, token, t))) return { ok: false, message: CODE_NEEDED };
     if ((await deps.store.listClientEventIds(t.id, "client_accepted")).length > 0) return { ok: true, accepted: true, message: ALREADY_ACCEPTED };
 
     const id = await deps.store.insertClientEvent({ proposalId: t.id, kind: "client_accepted", message: "Client accepted the proposal", details: { event: "client_accepted" } });

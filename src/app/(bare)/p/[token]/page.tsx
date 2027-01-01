@@ -9,6 +9,10 @@ import { CalendarDays, UserRound } from "lucide-react";
 import { Brand } from "@/components/shell/Brand";
 import { PrintButton } from "./print-button";
 import { ReplyForm } from "./reply-form";
+import { UnlockForm } from "./unlock-form";
+import { cookies } from "next/headers";
+import { getLinkSecret } from "@/lib/delivery/link-secret";
+import { resolveGate, UNLOCK_COOKIE } from "@/lib/delivery/link-code";
 
 // The reply action sends an email to the salesperson (after the response), so allow the full serverless time.
 export const maxDuration = 60;
@@ -50,6 +54,18 @@ function Notice({ title, children, alert }: { title: string; children: React.Rea
 
 async function Proposal({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  // Access code (when LINK_CODE_SECRET is set): nothing from the proposal is loaded or rendered until the cookie is valid.
+  // An unknown or unavailable link never reaches the form: it gets the normal "not available" notice below.
+  let gate: "open" | "locked" | "error" = "open";
+  try {
+    gate = await resolveGate(createDeliveryStore(), getLinkSecret(), token, (await cookies()).get(UNLOCK_COOKIE)?.value);
+  } catch (e) {
+    // Fail closed: if the code cannot be checked while the feature is on, do not show the proposal.
+    console.error(JSON.stringify({ level: "error", event: "client_page_gate_failed", message: e instanceof Error ? e.message : String(e) }));
+    gate = "error";
+  }
+  if (gate === "locked") return <Shell><UnlockForm token={token} /></Shell>;
+  if (gate === "error") return <Shell><Notice title="This proposal could not be displayed" alert>The proposal could not be loaded right now. Please try again later.</Notice></Shell>;
   let page: ClientPage;
   try {
     page = await loadClientPage(createDeliveryStore(), token);

@@ -7,6 +7,7 @@
 //  3. The database refuses a second successful send_attempts row per key (migration 0003).
 
 import { buildClientEmail } from "../email/template";
+import { linkCode } from "./link-code";
 import { clearLastError } from "../last-error";
 import type { SendEmail } from "../email/types";
 import { SECTION_KEYS, SECTION_TITLES } from "../generation/types";
@@ -26,6 +27,8 @@ export interface DeliveryStore {
   claim(id: string): Promise<ProposalRow | null>;
   updateProposal(id: string, patch: Record<string, unknown>): Promise<void>;
   hasSuccessfulAttempt(idempotencyKey: string): Promise<boolean>;
+  /** The id of the newest successful send attempt (the access code is derived from it), or null. */
+  getLatestSuccessAttemptId(proposalId: string): Promise<string | null>;
   insertAttempt(a: { proposalId: string; provider: string; to: string; subject: string; idempotencyKey: string }): Promise<string>;
   finishAttempt(id: string, r: { outcome: "success" | "failure"; providerMessageId?: string | null; error?: string | null }): Promise<void>;
   /** Returns an error message when the log write fails, otherwise null. Never throws. */
@@ -39,6 +42,8 @@ export type DeliveryDeps = {
   provider: string;
   /** APP_BASE_URL, used to build the client link. */
   baseUrl: string;
+  /** LINK_CODE_SECRET. Undefined means the access-code feature is off: the email has no code. */
+  linkSecret?: string;
   now?: () => Date;
 };
 
@@ -123,9 +128,9 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
     const key = `${proposalId}-${p.approval_round}`;
     const link = `${deps.baseUrl.replace(/\/+$/, "")}/p/${p.share_token ?? ""}`;
     const to = p.client_email ?? "";
-    const { subject, text, html } = buildClientEmail({
-      companyName: p.company_name ?? "", clientName: p.client_name ?? "", salespersonName: p.salesperson_name ?? "", link,
-    });
+    const emailFields = { companyName: p.company_name ?? "", clientName: p.client_name ?? "", salespersonName: p.salesperson_name ?? "", link };
+    // The subject does not depend on the access code, so it is known before the attempt row exists.
+    const { subject } = buildClientEmail(emailFields);
 
     /** The email did NOT go out: release the claim as send_failed with the real error, and log it. */
     async function failSend(message: string, details: Record<string, unknown> = {}): Promise<never> {
@@ -165,6 +170,10 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
       return await failSend(`Could not record the send attempt, so nothing was sent: ${e instanceof Error ? e.message : String(e)}`);
     }
     await log({ step: "document", outcome: "success", message: `Client page ready: ${link}`, details: { link } });
+
+    // The access code comes from the id of THIS attempt: if it succeeds it is the latest success, so the code in the email is the one the page expects.
+    const code = deps.linkSecret ? linkCode(deps.linkSecret, attemptId) : undefined;
+    const { text, html } = buildClientEmail({ ...emailFields, code });
 
     let result;
     try {

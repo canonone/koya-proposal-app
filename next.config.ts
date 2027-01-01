@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "20mb" },
     proxyClientMaxBodySize: "20mb",
   },
+  // The client link contains a secret token: never send it on as a Referer to other sites.
+  async headers() {
+    return [{ source: "/p/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+  },
   turbopack: {
     rules: {
       "*.css": {

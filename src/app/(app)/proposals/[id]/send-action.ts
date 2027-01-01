@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/session";
 import { createDeliveryStore } from "@/lib/delivery/store";
 import { DeliveryError, sendToClient } from "@/lib/delivery/service";
 import { currentProvider, sendEmail } from "@/lib/email/send";
+import { getLinkSecret } from "@/lib/delivery/link-secret";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,7 +27,7 @@ export async function sendProposal(formData: FormData) {
   let ok = false;
   try {
     const r = await sendToClient(
-      { store: createDeliveryStore(), sendEmail, provider: currentProvider(), baseUrl: process.env.APP_BASE_URL ?? "" },
+      { store: createDeliveryStore(), sendEmail, provider: currentProvider(), baseUrl: process.env.APP_BASE_URL ?? "", linkSecret: getLinkSecret() },
       { id: user.id, role, email }, id,
     );
     notice = [`Sent to ${r.to} via ${r.provider}.`, ...warningLines(r.warnings, true)].join("\n");
