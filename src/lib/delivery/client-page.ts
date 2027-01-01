@@ -2,13 +2,18 @@
 // It returns ONLY what the client may see: no gaps, warnings, dismissals, comments, materials or other intake fields.
 
 import { SECTION_KEYS, SECTION_TITLES } from "../generation/types";
+import { isClearedBy, type LastError } from "../last-error";
 import type { EventInput, SectionRow } from "../sections/service";
 import type { Versions } from "./service";
 
 export const PUBLIC_STATUSES = ["approved", "sending", "sent", "send_failed"];
 
 /** The few proposal fields the store may hand to this page (the database query selects exactly these). */
-export type PublicProposal = { id: string; status: string; company_name: string; salesperson_name: string; approved_at: string | null };
+export type PublicProposal = {
+  id: string; status: string; company_name: string; salesperson_name: string; approved_at: string | null;
+  /** Used only to decide whether an earlier "document" error is now resolved. Never returned to the page. */
+  last_error?: LastError;
+};
 
 export interface ClientPageStore {
   findByToken(token: string): Promise<PublicProposal | null>;
@@ -51,6 +56,15 @@ export async function loadClientPage(store: ClientPageStore, token: string, now:
       return { key: k, title: row.title || SECTION_TITLES[k], content: row.content };
     });
     const date = proposal.approved_at ? new Date(proposal.approved_at) : now();
+    // The page rendered: an earlier "document" failure is resolved.
+    if (isClearedBy(proposal.last_error, "document")) {
+      try {
+        await store.updateProposal(proposal.id, { last_error: null });
+        await store.logEvent({ proposalId: proposal.id, step: "document", outcome: "success", message: "Client page rendered again; the earlier document error is resolved", actorId: null });
+      } catch (e) {
+        console.error(JSON.stringify({ level: "error", event: "document_error_clear_failed", proposalId: proposal.id, message: e instanceof Error ? e.message : String(e) }));
+      }
+    }
     return {
       kind: "ok", title: `Proposal for ${proposal.company_name}`,
       preparedBy: `Prepared by ${proposal.salesperson_name}, Koya Talent`, date: formatDate(date), sections,

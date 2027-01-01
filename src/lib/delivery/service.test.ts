@@ -29,7 +29,7 @@ describe("send to client", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: intake.client_email, subject: `Proposal for ${intake.company_name}`, idempotencyKey: KEY });
     expect(r).toMatchObject({ to: intake.client_email, provider: "mailtrap", messageId: "<msg-1@mailtrap>", link: `https://app.example.test/p/${TOKEN}` });
-    expect(store.proposal).toMatchObject({ status: "sent", sent_at: NOW.toISOString(), last_error: null });
+    expect(store.proposal).toMatchObject({ status: "sent", sent_at: NOW.toISOString() });
     expect(store.attempts).toEqual([expect.objectContaining({ outcome: "success", providerMessageId: "<msg-1@mailtrap>", idempotencyKey: KEY, provider: "mailtrap" })]);
     expect(events(store, "document", "success")[0].message).toMatch(/Client page ready: https:\/\/app\.example\.test\/p\//);
     expect(events(store, "send", "success")[0].details).toMatchObject({ to: intake.client_email, provider: "mailtrap", message_id: "<msg-1@mailtrap>", idempotency_key: KEY });
@@ -173,6 +173,30 @@ describe("failure and retry", () => {
     await sendToClient(deps, OWNER, "p1");
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(store.proposal.status).toBe("sent");
+  });
+});
+
+describe("an unexpected error never leaves a proposal stuck in 'sending' without an explanation", () => {
+  it("before the email was started: the claim is released as send_failed, with last_error", async () => {
+    const { store, sendEmail, deps } = setup();
+    store.hasSuccessfulAttempt = async () => { throw new TypeError("kaboom"); };
+    // this error is caught and reported by the service itself (failSend), so force a truly unexpected one instead:
+    store.insertAttempt = async () => { throw new TypeError("kaboom"); };
+    const e = await refusal(sendToClient(deps, OWNER, "p1"));
+    expect(e.message).toMatch(/kaboom/);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(store.proposal.status).toBe("send_failed");
+    expect((store.proposal as Record<string, unknown>).last_error).toMatchObject({ step: "send" });
+  });
+
+  it("an error thrown by the claim itself (nothing was claimed) sets last_error and leaves the status alone", async () => {
+    const { store, deps } = setup();
+    store.claim = async () => { throw new Error("rpc failed"); };
+    const e = await refusal(sendToClient(deps, OWNER, "p1"));
+    expect(e.message).toBe("rpc failed");
+    expect(store.proposal.status).toBe("approved");
+    expect((store.proposal as Record<string, unknown>).last_error).toMatchObject({ step: "send", message: "rpc failed" });
+    expect(events(store, "send", "failure")).toHaveLength(1);
   });
 });
 

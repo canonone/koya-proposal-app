@@ -249,7 +249,7 @@ test("7. invalid materials are rejected with clear messages", async ({ browser }
   await shot(page, "07a-docx-rejected");
 
   status = await add(freshUrl, file("e2e-big.txt", "text/plain", Buffer.alloc(5 * 1024 * 1024 + 1, "a")));
-  await expect(status).toContainText(/too large[\s\S]*5 MB/);
+  await expect(status).toContainText(/too large[\s\S]*4 MB/);
   await shot(page, "07b-oversize-rejected");
 
   status = await add(freshUrl, file("e2e-corrupt.pdf", "application/pdf", Buffer.from("this is not really a pdf file at all")));

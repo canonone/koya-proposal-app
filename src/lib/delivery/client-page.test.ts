@@ -77,6 +77,19 @@ describe("client page data", () => {
     expect((store.proposal as Record<string, unknown>).last_error).toMatchObject({ step: "document" });
   });
 
+  it("an earlier 'document' error is cleared when the page renders again; other errors are left alone", async () => {
+    const a = new FakeDeliveryStore(intake, "approved");
+    (a.proposal as Record<string, unknown>).last_error = { step: "document", message: "x", at: "t" };
+    expect((await loadClientPage(a, TOKEN, NOW)).kind).toBe("ok");
+    expect((a.proposal as Record<string, unknown>).last_error).toBeNull();
+    expect(a.events.filter((e) => e.step === "document" && e.outcome === "success")).toHaveLength(1);
+
+    const b = new FakeDeliveryStore(intake, "approved");
+    (b.proposal as Record<string, unknown>).last_error = { step: "send", message: "smtp", at: "t" };
+    await loadClientPage(b, TOKEN, NOW);
+    expect((b.proposal as Record<string, unknown>).last_error).toMatchObject({ step: "send" });
+  });
+
   it("shows an error and logs it when there is no approval record", async () => {
     const store = new FakeDeliveryStore(intake, "approved");
     store.events = [];

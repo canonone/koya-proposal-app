@@ -1,3 +1,4 @@
+import { apiErrorInfo, attemptTimeoutMs, callWithTimeout, mayRetryApiError, claudeTimeoutMs, ClaudeTimeoutError, mayRetry, SLOW_ATTEMPT_MS, timeoutReasons, TIMEOUT_REASON } from "./budget";
 import { analyseSections, buildSourceText } from "./checks";
 import { parseModelReply } from "./parse";
 import { buildUserPrompt, SYSTEM_PROMPT } from "./prompt";
@@ -18,9 +19,13 @@ export async function generateProposal(args: {
   intake: IntakeData;
   materials: MaterialData[];
   callModel: CallModel;
+  /** Per-attempt timeout. Defaults to CLAUDE_TIMEOUT_MS (25 s). */
+  timeoutMs?: number;
 }): Promise<GenerationResult> {
   const started = Date.now();
   const { intake, materials, callModel } = args;
+  const configuredTimeout = args.timeoutMs ?? claudeTimeoutMs();
+  let timedOut = false;
   const { prompt, truncated } = buildUserPrompt(intake, materials);
   const source = buildSourceText(intake, materials);
 
@@ -34,8 +39,10 @@ export async function generateProposal(args: {
 
   while (attempts < MAX_ATTEMPTS) {
     attempts++;
+    const attemptStarted = Date.now();
     try {
-      const reply = await callModel({ system: SYSTEM_PROMPT, user: userPrompt });
+      const reply = await callWithTimeout(callModel, { system: SYSTEM_PROMPT, user: userPrompt }, attemptTimeoutMs(configuredTimeout, attemptStarted - started));
+      const tookMs = Date.now() - attemptStarted;
       model = reply.model;
       inputTokens += reply.inputTokens;
       outputTokens += reply.outputTokens;
@@ -43,7 +50,7 @@ export async function generateProposal(args: {
       const parsed = parseModelReply(reply.text);
       const hitMaxTokens = reply.stopReason === "max_tokens";
       attemptLog.push({
-        attempt: attempts, ok: parsed.ok, stopReason: reply.stopReason,
+        attempt: attempts, ok: parsed.ok, stopReason: reply.stopReason, durationMs: tookMs,
         inputTokens: reply.inputTokens, outputTokens: reply.outputTokens,
         reasons: parsed.ok ? [] : [...(hitMaxTokens ? ["truncated by max_tokens (stop_reason max_tokens)"] : []), ...parsed.reasons],
         ...(parsed.ok && parsed.repaired ? { repaired: true } : {}),
@@ -61,18 +68,36 @@ export async function generateProposal(args: {
           findings: analyseSections(sections, source, intake.estimated_pricing),
           materialsUsed: parsed.value.materials_used,
           usedFallback: false, failureReason: null, attempts, attemptLog, model, inputTokens, outputTokens,
-          latencyMs: Date.now() - started, materialsTruncated: truncated,
+          latencyMs: Date.now() - started, materialsTruncated: truncated, timedOut: false,
         };
       }
       failureReason = hitMaxTokens
         ? "Claude's reply was cut off (max_tokens reached)"
         : `Claude's ${parsed.error}`;
+      if (!mayRetry(tookMs, false)) {
+        // A slow attempt: another one could not finish inside the time limit. Use the template instead.
+        const note = `slow attempt (${Math.round(tookMs / 1000)} s, over ${SLOW_ATTEMPT_MS / 1000} s): not retried`;
+        attemptLog[attemptLog.length - 1].reasons.push(note);
+        failureReason = `${failureReason} (${note})`;
+        break;
+      }
       userPrompt = `${prompt}\n\nYour previous reply was rejected: ${parsed.error}. Return one valid JSON object in the exact shape described, with all six sections, and nothing else.`;
     } catch (err) {
-      // API / network / auth errors: no point in retrying (the SDK already retried transient ones).
-      failureReason = `Claude request failed: ${err instanceof Error ? err.message : String(err)}`;
+      if (err instanceof ClaudeTimeoutError) {
+        // A timeout is never retried: the template fallback keeps the action inside the time limit.
+        timedOut = true;
+        failureReason = `${TIMEOUT_REASON}: ${err.message}`;
+        attemptLog.push({ attempt: attempts, ok: false, stopReason: null, inputTokens: 0, outputTokens: 0,
+          timedOut: true, durationMs: Date.now() - attemptStarted, reasons: timeoutReasons(err) });
+        break;
+      }
+      const info = apiErrorInfo(err);
+      const tookMs = Date.now() - attemptStarted;
+      failureReason = `Claude request failed: ${err instanceof Error ? err.message : String(err)}${info.status ? ` (HTTP ${info.status})` : ""}`;
       attemptLog.push({ attempt: attempts, ok: false, stopReason: null, inputTokens: 0, outputTokens: 0,
-        reasons: [`API error: ${failureReason}`] });
+        durationMs: tookMs, errorStatus: info.status, reasons: [`API error: ${failureReason}`] });
+      // One quick retry for an overloaded / rate-limited / dropped connection, if there is time. A 401 or 400 never retries.
+      if (attempts < MAX_ATTEMPTS && mayRetryApiError(info, tookMs, Date.now() - started)) continue;
       break;
     }
   }
@@ -83,6 +108,6 @@ export async function generateProposal(args: {
     findings: analyseSections(sections, source, intake.estimated_pricing),
     materialsUsed: [],
     usedFallback: true, failureReason, attempts, attemptLog, model, inputTokens, outputTokens,
-    latencyMs: Date.now() - started, materialsTruncated: truncated,
+    latencyMs: Date.now() - started, materialsTruncated: truncated, timedOut,
   };
 }

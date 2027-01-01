@@ -7,7 +7,9 @@ import { addMaterial } from "./actions";
 import { generateSections } from "./generate-action";
 import { submitProposal } from "./submit-action";
 import { sendProposal } from "./send-action";
-import { STALE_MS } from "@/lib/delivery/service";
+import { sendProgress, staleMessage } from "@/lib/delivery/stale";
+import { formatUtc } from "@/lib/last-error";
+import { ActivityPanel, type ActivityEvent } from "./activity-panel";
 import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
 import { FindingsPanel, SectionCard, type SectionVersion } from "./sections-view";
@@ -17,10 +19,8 @@ import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inputCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
 
-/** True when a "sending" claim is older than the 5-minute recovery window. */
-function isStale(updatedAt: string): boolean {
-  return Date.now() - new Date(updatedAt).getTime() > STALE_MS;
-}
+// Server actions on this page call Claude (generate, regenerate) or the email provider (send).
+export const maxDuration = 60;
 
 function NotFound() {
   return (
@@ -65,6 +65,9 @@ async function Detail({ params, searchParams }: {
     .from("proposal_events").select("step, created_at, details")
     .eq("proposal_id", id).in("step", ["approve", "reject"]).eq("outcome", "success")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: activity } = await supabase
+    .from("proposal_events").select("id, step, outcome, message, created_at")
+    .eq("proposal_id", id).order("created_at", { ascending: false }).limit(15);
   const { data: sendEvent } = await supabase
     .from("proposal_events").select("details")
     .eq("proposal_id", id).eq("step", "send").eq("outcome", "success")
@@ -79,7 +82,7 @@ async function Detail({ params, searchParams }: {
   const isOwner = p.created_by === user.id;
   const baseUrl = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
   const clientLink = `${baseUrl}/p/${p.share_token}`;
-  const sendingStale = p.status === "sending" && isStale(p.updated_at as string);
+  const progress = sendProgress(p.status, p.updated_at as string, new Date());
   const canEdit = isOwner && role === "salesperson" && ["draft", "changes_requested"].includes(p.status);
   // Intake was changed after the sections were generated, and some section is older than that change.
   const lastIntakeChange = (intakeEvents ?? []).find((e) => (e.details as { after_generation?: boolean } | null)?.after_generation)?.created_at;
@@ -105,7 +108,7 @@ async function Detail({ params, searchParams }: {
       )}
       {err && !(notice && err.message && notice.includes(err.message)) && (
         <div role="alert" className="whitespace-pre-line rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <strong>Failed at step &ldquo;{err.step ?? "unknown"}&rdquo;{err.at ? ` (${err.at})` : ""}:</strong> {err.message}
+          <strong>Failed at step &ldquo;{err.step ?? "unknown"}&rdquo;{err.at ? ` at ${formatUtc(err.at)}` : ""}:</strong> {err.message}
         </div>
       )}
 
@@ -148,16 +151,20 @@ async function Detail({ params, searchParams }: {
           )}
         </section>
       )}
-      {p.status === "sending" && (
+      {progress.kind === "in_progress" && (
         <div role="status" className="rounded border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-          <strong>Sending...</strong> A send is in progress.
-          {sendingStale && isOwner && role === "salesperson" ? (
+          <strong>A send is in progress.</strong> This page does not update by itself; reload in a moment.
+        </div>
+      )}
+      {progress.kind === "stale" && (
+        <div role="alert" className="rounded border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          {staleMessage(progress.minutes, isOwner && role === "salesperson")}
+          {isOwner && role === "salesperson" && (
             <form action={sendProposal} className="mt-2">
               <input type="hidden" name="proposal_id" value={id} />
-              <span className="mr-2">It has been more than 5 minutes, so it may have stopped.</span>
               <PendingButton label="Retry send" pendingLabel="Sending..." className="rounded bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-60" />
             </form>
-          ) : " If it does not finish, it can be retried after 5 minutes."}
+          )}
         </div>
       )}
       {p.status === "sent" && (
@@ -234,7 +241,7 @@ async function Detail({ params, searchParams }: {
               <textarea name="pasted_text" rows={3} className={inputCls} />
             </label>
             <label className="block text-sm font-medium text-gray-800">
-              Upload files (.txt, .md, .pdf; 3 files max in total, 5 MB each; {fileCount} used)
+              Upload files (.txt, .md, .pdf; 3 files max in total, 4 MB each, about 4 MB per submit in total; {fileCount} used)
               <input name="files" type="file" multiple accept=".txt,.md,.pdf" className="mt-1 block w-full text-sm text-gray-900" />
             </label>
             <button type="submit" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">Add material</button>
@@ -278,6 +285,8 @@ async function Detail({ params, searchParams }: {
           ))}
         </>
       )}
+
+      <ActivityPanel proposalId={id} events={(activity ?? []) as ActivityEvent[]} />
     </main>
   );
 }

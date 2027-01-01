@@ -65,7 +65,7 @@ export function createDeliveryStore(): DeliveryStore & ClientPageStore {
     // ---- public client page: select only the fields the page may show
     async findByToken(token): Promise<PublicProposal | null> {
       const { data, error } = await admin.from("proposals")
-        .select("id, status, company_name, salesperson_name, approved_at").eq("share_token", token).maybeSingle();
+        .select("id, status, company_name, salesperson_name, approved_at, last_error").eq("share_token", token).maybeSingle();
       if (error) throw new Error(error.message);
       return (data as PublicProposal | null) ?? null;
     },

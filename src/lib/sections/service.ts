@@ -2,12 +2,14 @@
 // Pure logic: the database and Claude are injected (see store.ts), so tests run with fakes.
 
 import { buildSourceText, checkNumbers, scanPlaceholders } from "../generation/checks";
+import { apiErrorInfo, attemptTimeoutMs, callWithTimeout, mayRetryApiError, claudeTimeoutMs, ClaudeTimeoutError, mayRetry, SLOW_ATTEMPT_MS, timeoutReasons, TIMEOUT_REASON } from "../generation/budget";
 import { parseSectionReply } from "../generation/parse";
 import { buildContextBlock, SHARED_RULES } from "../generation/prompt";
 import {
   SECTION_KEYS, SECTION_TITLES, type AttemptLog, type CallModel, type Finding, type IntakeData,
   type MaterialData, type SectionKey,
 } from "../generation/types";
+import { clearLastError, type LastError } from "../last-error";
 import { validateIntake, type IntakeKey } from "../validation/intake";
 
 export type Actor = { id: string; role: string | null; email?: string };
@@ -20,6 +22,7 @@ export type ProposalRow = IntakeData & {
   id: string; created_by: string; status: string; gaps: Finding[] | null;
   approval_round: number; approved_by: string | null; approved_at: string | null; approval_comment: string | null;
   share_token?: string; updated_at?: string; sent_at?: string | null;
+  last_error?: LastError;
 };
 export type EventInput = {
   proposalId: string; step: "edit" | "regenerate" | "intake" | "submit" | "approve" | "reject" | "document" | "send";
@@ -45,7 +48,11 @@ export interface SectionStore {
   logEvent(e: EventInput): Promise<string | null>;
 }
 
-export type Deps = { store: SectionStore; callModel: CallModel; now?: () => Date };
+export type Deps = {
+  store: SectionStore; callModel: CallModel; now?: () => Date;
+  /** Per-attempt Claude timeout. Defaults to CLAUDE_TIMEOUT_MS (25 s). */
+  timeoutMs?: number;
+};
 
 export type SectionErrorCode = "forbidden" | "status" | "validation" | "not_found" | "gap_not_dismissible" | "failed";
 
@@ -149,7 +156,7 @@ async function finish(
   const materials = await deps.store.getMaterials(p.id);
   const gaps = recomputeSectionFindings(p.gaps ?? [], section.section_key, section.content, p, materials);
   const reset = p.status === "approved";
-  await deps.store.updateProposal(p.id, { gaps, last_error: null, ...(reset ? APPROVAL_RESET : {}) });
+  await deps.store.updateProposal(p.id, { gaps, ...clearLastError(p.last_error, event.step), ...(reset ? APPROVAL_RESET : {}) });
   const logErr = await deps.store.logEvent({
     proposalId: p.id, step: event.step, outcome: "success", actorId: actor.id,
     message: event.message + (reset ? RESET_NOTE : ""),
@@ -204,12 +211,16 @@ export async function regenerateSection(
   let model: string | null = null;
   let inputTokens = 0;
   let outputTokens = 0;
+  let timedOut = false;
+  const configuredTimeout = deps.timeoutMs ?? claudeTimeoutMs();
   const details = () => ({
     section: key, model, input_tokens: inputTokens, output_tokens: outputTokens,
-    latency_ms: Date.now() - started, attempts: attemptLog.length,
+    latency_ms: Date.now() - started, attempts: attemptLog.length, ...(timedOut ? { timed_out: true } : {}),
     attempt_log: attemptLog.map((a) => ({
       attempt: a.attempt, ok: a.ok, stop_reason: a.stopReason, input_tokens: a.inputTokens,
       output_tokens: a.outputTokens, reasons: a.reasons,
+      ...(a.timedOut ? { timed_out: true } : {}), ...(a.durationMs != null ? { duration_ms: a.durationMs } : {}),
+      ...(a.errorStatus !== undefined ? { error_status: a.errorStatus } : {}),
       ...(a.repaired ? { repaired: true } : {}), ...(a.diagnostics ? { diagnostics: a.diagnostics } : {}),
     })),
   });
@@ -230,8 +241,10 @@ export async function regenerateSection(
     let failureReason = "Claude did not return a usable section";
     let prompt = user;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS && content === null; attempt++) {
+      const attemptStarted = Date.now();
       try {
-        const reply = await deps.callModel({ system: SECTION_SYSTEM_PROMPT, user: prompt });
+        const reply = await callWithTimeout(deps.callModel, { system: SECTION_SYSTEM_PROMPT, user: prompt }, attemptTimeoutMs(configuredTimeout, attemptStarted - started));
+        const tookMs = Date.now() - attemptStarted;
         model = reply.model;
         inputTokens += reply.inputTokens;
         outputTokens += reply.outputTokens;
@@ -239,17 +252,38 @@ export async function regenerateSection(
         const cut = reply.stopReason === "max_tokens";
         attemptLog.push({
           attempt, ok: parsed.ok, stopReason: reply.stopReason, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens,
+          durationMs: tookMs,
           reasons: parsed.ok ? [] : [...(cut ? ["truncated by max_tokens (stop_reason max_tokens)"] : []), ...parsed.reasons],
           ...(parsed.ok && parsed.repaired ? { repaired: true } : {}),
           ...(!parsed.ok && parsed.diagnostics ? { diagnostics: parsed.diagnostics } : {}),
         });
         if (parsed.ok) { content = parsed.content.trim(); break; }
         failureReason = cut ? "Claude's reply was cut off (max_tokens reached)" : `Claude's ${parsed.error}`;
+        if (!mayRetry(tookMs, false)) {
+          // A slow attempt: a retry could not finish inside the time limit. Report it and leave the section unchanged.
+          const note = `slow attempt (${Math.round(tookMs / 1000)} s, over ${SLOW_ATTEMPT_MS / 1000} s): not retried`;
+          attemptLog[attemptLog.length - 1].reasons.push(note);
+          failureReason = `${failureReason} (${note})`;
+          break;
+        }
         prompt = `${user}\n\nYour previous reply was rejected: ${parsed.error}. Return one valid JSON object {"content_md": "..."} and nothing else.`;
       } catch (err) {
-        failureReason = `Claude request failed: ${err instanceof Error ? err.message : String(err)}`;
-        attemptLog.push({ attempt, ok: false, stopReason: null, inputTokens: 0, outputTokens: 0, reasons: [`API error: ${failureReason}`] });
-        break; // an API error is not retried (the SDK already retried transient ones)
+        if (err instanceof ClaudeTimeoutError) {
+          // Never retried: report the timeout as the error and keep the current version.
+          timedOut = true;
+          failureReason = `${TIMEOUT_REASON}: ${err.message}. The section was left unchanged; try again.`;
+          attemptLog.push({ attempt, ok: false, stopReason: null, inputTokens: 0, outputTokens: 0,
+            timedOut: true, durationMs: Date.now() - attemptStarted, reasons: timeoutReasons(err) });
+          break;
+        }
+        const info = apiErrorInfo(err);
+        const tookMs = Date.now() - attemptStarted;
+        failureReason = `Claude request failed: ${err instanceof Error ? err.message : String(err)}${info.status ? ` (HTTP ${info.status})` : ""}`;
+        attemptLog.push({ attempt, ok: false, stopReason: null, inputTokens: 0, outputTokens: 0,
+          durationMs: tookMs, errorStatus: info.status, reasons: [`API error: ${failureReason}`] });
+        // One quick retry for an overloaded / rate-limited / dropped connection, if there is time. A 401 or 400 never retries.
+        if (attempt < MAX_ATTEMPTS && mayRetryApiError(info, tookMs, Date.now() - started)) continue;
+        break;
       }
     }
 
@@ -315,7 +349,7 @@ export async function dismissFinding(
     const at = (deps.now?.() ?? new Date()).toISOString();
     const gaps = findings.map((f) => (f === target ? { ...f, dismissed: { reason: reason || null, by: actor.id, at } } : f));
     const reset = p.status === "approved";
-    await deps.store.updateProposal(p.id, { gaps, ...(reset ? APPROVAL_RESET : {}) });
+    await deps.store.updateProposal(p.id, { gaps, ...clearLastError(p.last_error, "edit"), ...(reset ? APPROVAL_RESET : {}) });
     const logErr = await deps.store.logEvent({
       proposalId: p.id, step: "edit", outcome: "success", actorId: actor.id,
       message: `Dismissed ${target.type === "unsupported_number" ? "warning" : "note"} "${idOf(target)}" in ${ref.section}${reset ? RESET_NOTE : ""}`,
@@ -344,7 +378,7 @@ export async function updateIntake(deps: Deps, actor: Actor, proposalId: string,
     if (changed.length === 0) return { ok: true, changed, sectionsExist: sections.length > 0, warnings: [] };
     const reset = p.status === "approved";
     // Sections are deliberately NOT touched: the salesperson regenerates them on purpose.
-    await deps.store.updateProposal(proposalId, { ...result.values, ...(reset ? APPROVAL_RESET : {}) });
+    await deps.store.updateProposal(proposalId, { ...result.values, ...clearLastError(p.last_error, "intake"), ...(reset ? APPROVAL_RESET : {}) });
     const logErr = await deps.store.logEvent({
       proposalId, step: "intake", outcome: "success", actorId: actor.id,
       message: `Intake edited (${changed.join(", ")})${reset ? RESET_NOTE : ""}`,

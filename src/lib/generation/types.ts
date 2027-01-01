@@ -75,7 +75,13 @@ export type ModelCallResult = {
   stopReason: string | null;
 };
 /** A function that sends (system, user) to Claude. Injected so tests can mock it. */
-export type CallModel = (args: { system: string; user: string }) => Promise<ModelCallResult>;
+export type CallModel = (args: {
+  system: string; user: string;
+  /** Aborted when the attempt times out (see budget.ts). */
+  signal?: AbortSignal;
+  /** The per-attempt timeout, so the real call can use the same limit. */
+  timeoutMs?: number;
+}) => Promise<ModelCallResult>;
 
 /** Why a reply could not be parsed. Proposal text only, no secrets. */
 export type ParseDiagnostics = {
@@ -101,6 +107,12 @@ export type AttemptLog = {
   repaired?: boolean;
   /** Set when the reply could not be parsed as JSON. */
   diagnostics?: ParseDiagnostics;
+  /** Set when the attempt hit the time limit. `reasons` then starts with "timeout". */
+  timedOut?: boolean;
+  /** How long the attempt took. */
+  durationMs?: number;
+  /** HTTP status of an API failure (for example 529 or 401); null for a connection error. */
+  errorStatus?: number | null;
 };
 
 export type GenerationResult = {
@@ -117,4 +129,6 @@ export type GenerationResult = {
   outputTokens: number;
   latencyMs: number;
   materialsTruncated: boolean;
+  /** True when an attempt timed out (the template fallback was used). */
+  timedOut: boolean;
 };

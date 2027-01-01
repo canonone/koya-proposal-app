@@ -91,7 +91,7 @@ After the call:
 
 ## 6. Supporting material
 
-- Accept pasted text, `.txt`, `.md`, `.pdf`. Maximum 5 MB per file, 3 files per proposal.
+- Accept pasted text, `.txt`, `.md`, `.pdf`. Maximum 4 MB per file and about 4 MB for all files in one submit (Vercel limits a request body to about 4.5 MB), 3 files per proposal.
 - The original file is kept in a **private** storage bucket. Extracted text is saved on the materials row and passed to Claude as labelled blocks, for example `[MATERIAL: call-notes.pdf] ...`.
 - A file that cannot be read (scanned PDF, corrupt) is rejected with a clear message. It is never silently ignored.
 
@@ -132,6 +132,8 @@ After the call:
 - The UI shows the failing step name, the error text and a retry where it makes sense. Nothing the user entered is lost on failure.
 - `last_error` is saved on the proposal, so the editor shows a banner above the last good version, for example "Send failed at 09:14: SMTP authentication failed". The next person to open the proposal sees the same banner, not only the person who triggered it.
 - If logging itself fails, the error is shown and written to server logs.
+- `last_error` is cleared only when the same step next succeeds (`approve` and `reject` count as the same step; a `document` error clears when the client page renders again).
+- A proposal in `sending` for more than 5 minutes shows a "may be stuck" banner with Retry for the owner.
 - The **Log page** lists all proposals (client, salesperson, status, created, sent) and opens each one's event history and send attempts.
 
 ## 12. Pages and routes

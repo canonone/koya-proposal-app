@@ -4,6 +4,7 @@
 // conditional update (where status = 'pending_approval'), so only one request can win.
 
 import { buildSourceText, checkNumbers, scanPlaceholders } from "../generation/checks";
+import { clearLastError } from "../last-error";
 import { SECTION_KEYS, SECTION_TITLES, type Finding, type MaterialData } from "../generation/types";
 import type { Actor, EventInput, ProposalRow, SectionRow } from "../sections/service";
 
@@ -208,7 +209,7 @@ export async function submitForApproval(deps: ApprovalDeps, actor: Actor, propos
     const versions = versionsOf(sections);
     const updated = await deps.store.transition(proposalId, SUBMITTABLE, {
       status: "pending_approval", approval_round: round,
-      approved_by: null, approved_at: null, approval_comment: null, last_error: null,
+      approved_by: null, approved_at: null, approval_comment: null, ...clearLastError(p.last_error, "submit"),
     });
     if (!updated) {
       return fail(deps, actor, proposalId, step, { code: "conflict", message: "This proposal was already submitted or changed by someone else. Reload the page." });
@@ -258,8 +259,8 @@ async function decide(deps: ApprovalDeps, actor: Actor, proposalId: string, kind
     const versions = versionsOf(await deps.store.getCurrentSections(proposalId));
     const at = (deps.now?.() ?? new Date()).toISOString();
     const patch = kind === "approve"
-      ? { status: "approved", approved_by: actor.id, approved_at: at, approval_comment: comment || null, last_error: null }
-      : { status: "changes_requested", approved_by: null, approved_at: null, approval_comment: comment, last_error: null };
+      ? { status: "approved", approved_by: actor.id, approved_at: at, approval_comment: comment || null, ...clearLastError(p.last_error, kind) }
+      : { status: "changes_requested", approved_by: null, approved_at: null, approval_comment: comment, ...clearLastError(p.last_error, kind) };
     // The only write that changes status: it succeeds for exactly one caller.
     const updated = await deps.store.transition(proposalId, ["pending_approval"], patch);
     if (!updated) {

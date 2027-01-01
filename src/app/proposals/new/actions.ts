@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import { addMaterials } from "@/lib/materials";
 import { validateIntake, type IntakeKey } from "@/lib/validation/intake";
-import { selectedFiles, validateFileCount } from "@/lib/validation/files";
+import { selectedFiles, validateFileCount, validateSubmitTotal } from "@/lib/validation/files";
 
 export type CreateState = {
   values?: Record<string, string>;
@@ -30,7 +30,7 @@ export async function createProposal(_prev: CreateState, formData: FormData): Pr
   if (role !== "salesperson") {
     return { ...base, error: { step: "intake", message: "Only salespeople can create proposals." } };
   }
-  const countMsg = validateFileCount(0, files.length);
+  const countMsg = validateFileCount(0, files.length) ?? validateSubmitTotal(files);
   if (!result.ok || countMsg) {
     return {
       ...base,
@@ -61,8 +61,15 @@ export async function createProposal(_prev: CreateState, formData: FormData): Pr
   });
   if (logErr) notices.push(logErr);
 
-  const mat = await addMaterials({ proposalId, actorId: user.id, pasted, files });
-  notices.push(...mat.errors);
+  try {
+    const mat = await addMaterials({ proposalId, actorId: user.id, pasted, files });
+    notices.push(...mat.errors);
+  } catch (err) {
+    // The proposal already exists, so go to it with the reason instead of failing the whole request.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(JSON.stringify({ level: "error", event: "add_material_failed", proposalId, message }));
+    notices.push(`Failed at step "material": ${message}. The proposal was saved; add the material again from its page.`);
+  }
 
   redirect(`/proposals/${proposalId}${notices.length ? `?notice=${encodeURIComponent(notices.join("\n").slice(0, 1500))}` : ""}`);
 }

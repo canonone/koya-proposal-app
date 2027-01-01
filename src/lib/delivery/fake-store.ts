@@ -96,7 +96,7 @@ export class FakeDeliveryStore extends FakeStore implements DeliveryStore, Clien
   async findByToken(token: string): Promise<PublicProposal | null> {
     if (token !== this.proposal.share_token) return null;
     const p = this.proposal as unknown as Record<string, unknown>;
-    return { id: p.id as string, status: p.status as string, company_name: p.company_name as string, salesperson_name: p.salesperson_name as string, approved_at: (p.approved_at as string) ?? null };
+    return { id: p.id as string, status: p.status as string, company_name: p.company_name as string, salesperson_name: p.salesperson_name as string, approved_at: (p.approved_at as string) ?? null, last_error: (p.last_error as PublicProposal["last_error"]) ?? null };
   }
   async getSectionVersions(_id: string, versions: Versions) {
     return this.sections.filter((s) => versions[s.section_key] === s.version).map((s) => ({ ...s }));

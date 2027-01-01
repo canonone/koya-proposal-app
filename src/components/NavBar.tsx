@@ -25,6 +25,7 @@ export async function NavBar() {
             {pending > 0 && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900" aria-label={`${pending} pending`}>{pending}</span>}
           </Link>
         )}
+        <Link href="/log" className="font-medium text-gray-900">Log</Link>
       </div>
     </nav>
   );

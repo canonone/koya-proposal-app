@@ -7,6 +7,7 @@
 //  3. The database refuses a second successful send_attempts row per key (migration 0003).
 
 import { buildClientEmail } from "../email/template";
+import { clearLastError } from "../last-error";
 import type { SendEmail } from "../email/types";
 import { SECTION_KEYS, SECTION_TITLES } from "../generation/types";
 import type { Actor, EventInput, ProposalRow, SectionRow } from "../sections/service";
@@ -82,6 +83,8 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
     throw new DeliveryError(code, message, warnings);
   }
 
+  let claimedByUs = false; // this call moved the proposal to 'sending'
+  let emailStarted = false; // the provider was called, so the email may have gone out
   try {
     const p = await store.getProposal(proposalId);
     if (!p) throw new DeliveryError("not_found", "Proposal not found.");
@@ -114,6 +117,7 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
     // (b) Claim the send with one conditional update.
     const claimed = await store.claim(proposalId);
     if (!claimed) return await refuse("conflict", IN_PROGRESS);
+    claimedByUs = true;
 
     // From here the proposal is 'sending'. Every exit leaves it sent, send_failed, or (rarely) 'sending' to be reclaimed.
     const key = `${proposalId}-${p.approval_round}`;
@@ -145,7 +149,7 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
     }
     if (already) {
       try {
-        await store.updateProposal(proposalId, { status: "sent", sent_at: now().toISOString(), last_error: null });
+        await store.updateProposal(proposalId, { status: "sent", sent_at: now().toISOString(), ...clearLastError(p.last_error, "send") });
       } catch (e) {
         return await failSend(`An earlier attempt already sent this email, but the status could not be saved: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -164,6 +168,7 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
 
     let result;
     try {
+      emailStarted = true;
       result = await deps.sendEmail({ to, subject, text, html, idempotencyKey: key });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -182,7 +187,7 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
       warnings.push(m);
     }
     try {
-      await store.updateProposal(proposalId, { status: "sent", sent_at: now().toISOString(), last_error: null });
+      await store.updateProposal(proposalId, { status: "sent", sent_at: now().toISOString(), ...clearLastError(p.last_error, "send") });
     } catch (e) {
       const message = `The email was sent (message id ${result.messageId}) but the proposal status could not be saved: ${e instanceof Error ? e.message : String(e)}. Do not send it again; the status will be corrected when you try again after 5 minutes.`;
       await log({ step: "send", outcome: "failure", message, details: { to, provider: result.provider, message_id: result.messageId, idempotency_key: key } });
@@ -197,9 +202,15 @@ export async function sendToClient(deps: DeliveryDeps, actor: Actor, proposalId:
     if (err instanceof DeliveryError) throw err;
     const message = err instanceof Error ? err.message : String(err);
     console.error(JSON.stringify({ level: "error", event: "send_unexpected_error", proposalId, message }));
-    // Unexpected error before or after the claim: record it. If the claim was taken the status stays 'sending' and is reclaimed after 5 minutes.
-    try { await store.updateProposal(proposalId, { last_error: { step: "send", message, at: now().toISOString() } }); } catch { /* already reported below */ }
-    await log({ step: "send", outcome: "failure", message });
+    // Unexpected error. If this call took the claim and the email was never started, release it as send_failed
+    // so the proposal is never left in 'sending' with no explanation. If the email may have gone out, leave
+    // 'sending' (a retry after 5 minutes finds the success record and does not send again) but say why.
+    const at = now().toISOString();
+    const releasable = claimedByUs && !emailStarted;
+    try {
+      await store.updateProposal(proposalId, { ...(releasable ? { status: "send_failed" } : {}), last_error: { step: "send", message, at } });
+    } catch { /* the failure event below still records it */ }
+    await log({ step: "send", outcome: "failure", message, details: { released_claim: releasable } });
     throw new DeliveryError("failed", message, warnings);
   }
 }

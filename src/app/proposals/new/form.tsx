@@ -68,7 +68,7 @@ export function IntakeForm({
           <textarea name="pasted_text" rows={5} defaultValue={state.pasted ?? ""} className={inputCls} />
         </label>
         <label className="block text-sm font-medium text-gray-800">
-          Upload files (.txt, .md, .pdf; up to 3 files, 5 MB each)
+          Upload files (.txt, .md, .pdf; up to 3 files, 4 MB each, about 4 MB per submit in total)
           <input name="files" type="file" multiple accept=".txt,.md,.pdf"
             className="mt-1 block w-full text-sm text-gray-900" />
         </label>

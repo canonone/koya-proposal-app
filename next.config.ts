@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
-    // Up to 3 files of 5 MB each per upload (checked again on the server).
+    // Up to 3 files of 4 MB each per upload (checked again on the server).
     serverActions: { bodySizeLimit: "20mb" },
     proxyClientMaxBodySize: "20mb",
   },

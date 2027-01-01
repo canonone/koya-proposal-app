@@ -32,7 +32,7 @@ The rest (`ANTHROPIC_API_KEY`, `EMAIL_PROVIDER`, `SMTP_*`, `RESEND_API_KEY`, `AP
 ## Step 2: intake and supporting material
 
 - `/proposals` lists proposals (salesperson: own, approver: all, enforced by row-level security). `/proposals/new` is the intake form (salespeople only). `/proposals/[id]` shows the intake, materials and status.
-- Supporting material: pasted text, or `.txt`, `.md`, `.pdf` files (max 5 MB each, 3 files per proposal), checked on the server. PDF text is extracted with `unpdf` (no native binaries). Scanned or corrupt PDFs are rejected with a message. Originals go to the private `proposal-materials` bucket.
+- Supporting material: pasted text, or `.txt`, `.md`, `.pdf` files (max 4 MB each and about 4 MB in total per submit, 3 files per proposal), checked on the server. PDF text is extracted with `unpdf` (no native binaries). Scanned or corrupt PDFs are rejected with a message. Originals go to the private `proposal-materials` bucket.
 - Tests: `npm test` (vitest; validation functions only, no keys needed).
 
 ## Step 3: generation
@@ -85,3 +85,19 @@ Environment variables (names only, see `.env.example`): `EMAIL_PROVIDER` (`mailt
 - **Mailtrap** is a sandbox: the email is captured in the Mailtrap inbox and is not delivered to the client. The sent banner says so. The Resend provider is implemented but not tested live.
 - If an event cannot be written, the error goes to the server log (one JSON line) and the page shows it ("The action succeeded but could not be logged: ...").
 - Tests: `npm test` (email and Claude mocked; no real email is ever sent).
+
+## Step 7: log page, error lifecycle, deploy readiness
+
+- **Log page** `/log` (both roles, in the navigation). It is read with the signed-in user's own Supabase client, so row-level security decides access: salespeople see the events of their own proposals, approvers see all. Events are newest first, 50 per page with Previous and Next. Filters: failures only, step, and a search on client or company name. Times are UTC. Failed rows are highlighted, and each row expands to show the details JSON (model, tokens, latency, `attempt_log` and so on). The **Send attempts** tab lists `send_attempts` with outcome, idempotency key, provider message id and error. `/log?proposal=<id>` shows one proposal.
+- **Activity panel** on each proposal: the last 15 events, collapsed, with a link to the log for that proposal.
+- **Error lifecycle:** `last_error` is shown as a banner (step, message, time in UTC). It is cleared only when the **same step** next succeeds: generate, regenerate, edit, intake, submit, send, and approve or request changes (either one resolves a decision error). A success in another step leaves it. A `document` error (the client page could not render) is cleared when the client page next renders.
+- **Stuck send:** under 5 minutes a "send is in progress" notice is shown. Over 5 minutes the banner says "A send started N minutes ago and may be stuck. You can retry now." and the owner gets a Retry button (the SQL claim function allows taking over a claim older than 5 minutes). An unexpected error before the email is started releases the claim as `send_failed`.
+- **Errors:** `src/app/error.tsx` shows a short message and the error digest, never a stack trace. `src/instrumentation.ts` writes each server error as one JSON line (digest, message, route, a few stack lines, no headers or cookies), so the digest on screen matches a log line. `src/app/not-found.tsx` is the friendly 404.
+- **Deploy:** `maxDuration = 60` is set on `/proposals/[id]`, the page whose server actions call Claude (generate, regenerate) or send email. The per-file material limit is now **4 MB** because Vercel limits a request body to about 4.5 MB. Note that one upload of several files can still pass 4.5 MB in total; upload large files one at a time.
+- Tests: `npm test` (log query plan, last_error per step, stale-send rule at 4, 5 and 6 minutes, the 4 MB limit).
+
+### Step 7 fixes: upload total and Claude time budget
+
+- **Uploads:** besides 4 MB per file, all files in one submit together are limited to about 4 MB (new-proposal form and add-material). The message is "Uploads are limited to about 4 MB per submit. Add large files one at a time." The limit of 3 files per proposal is unchanged.
+- **Claude time budget:** each attempt (generation and regeneration) is limited by `CLAUDE_TIMEOUT_MS` (default 25000). A timed-out attempt, or an attempt that took more than 20 seconds and returned an invalid reply, is **not retried**. Generation then uses the labelled template fallback. Regeneration reports `timeout: Claude did not answer within N seconds`, keeps the current version and sets `last_error`. A retry only gets what is left of a 50-second budget, so the action finishes in about 45 seconds in the worst case with the defaults (the page allows 60). The reason `timeout` is recorded in the event details (`timed_out`) and in each `attempt_log` entry. SDK-level retries are turned off so they cannot use up the budget.
+- **Quick retry of API failures:** a 429, 500, 502, 503 or 529 response, or a dropped connection, is retried once when the failed attempt took under 10 seconds and at least 25 seconds of the 50-second Claude budget remain. A 401 or 400 is never retried (generation goes straight to the template, regeneration reports the error). The HTTP status is recorded as `error_status` in each `attempt_log` entry. Timeouts and invalid replies follow the rules above.

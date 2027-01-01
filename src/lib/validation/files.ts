@@ -1,6 +1,10 @@
 // Supporting-material validation. Pure functions; the server runs them on every upload.
 
-export const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+// 4 MB, not 5: Vercel limits a request body to about 4.5 MB.
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+// All files in ONE submit together, for the same reason (one request body). The 3-files-per-proposal limit stays.
+export const MAX_SUBMIT_BYTES = 4 * 1024 * 1024;
+export const SUBMIT_TOTAL_MESSAGE = "Uploads are limited to about 4 MB per submit. Add large files one at a time.";
 export const MAX_FILES_PER_PROPOSAL = 3;
 export const MAX_PASTED_CHARS = 100_000;
 export const ALLOWED_EXTENSIONS = [".txt", ".md", ".pdf"] as const;
@@ -18,9 +22,15 @@ export function validateFile(file: { name: string; size: number }): string | nul
   }
   if (file.size === 0) return `"${name}" is empty.`;
   if (file.size > MAX_FILE_BYTES) {
-    return `"${name}" is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). The limit is 5 MB per file.`;
+    return `"${name}" is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). The limit is 4 MB per file.`;
   }
   return null;
+}
+
+/** Returns an error message when the files of one submit add up to more than the combined limit. */
+export function validateSubmitTotal(files: { size: number }[]): string | null {
+  const total = files.reduce((n, f) => n + f.size, 0);
+  return total > MAX_SUBMIT_BYTES ? SUBMIT_TOTAL_MESSAGE : null;
 }
 
 /** Returns an error message when adding `incoming` files would pass the per-proposal limit. */
