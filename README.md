@@ -28,3 +28,9 @@ The rest (`ANTHROPIC_API_KEY`, `EMAIL_PROVIDER`, `SMTP_*`, `RESEND_API_KEY`, `AP
 3. Run it. It creates the six tables, the new-user profile trigger, row level security (read-only policies), and the private `proposal-materials` bucket.
 4. Create the two users under **Authentication > Users** (public sign-ups should be off). New users get the `salesperson` role; promote the approver in the SQL editor:
    `update public.profiles set role = 'approver' where email = '<approver email>';`
+
+## Step 2: intake and supporting material
+
+- `/proposals` lists proposals (salesperson: own, approver: all, enforced by row-level security). `/proposals/new` is the intake form (salespeople only). `/proposals/[id]` shows the intake, materials and status.
+- Supporting material: pasted text, or `.txt`, `.md`, `.pdf` files (max 5 MB each, 3 files per proposal), checked on the server. PDF text is extracted with `unpdf` (no native binaries). Scanned or corrupt PDFs are rejected with a message. Originals go to the private `proposal-materials` bucket.
+- Tests: `npm test` (vitest; validation functions only, no keys needed).
