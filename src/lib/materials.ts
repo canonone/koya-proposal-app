@@ -4,7 +4,7 @@ import { extractText } from "unpdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import {
-  MAX_PASTED_CHARS, fileExtension, sanitizeFilename, validateFile, validateFileCount,
+  MAX_PASTED_CHARS, fileExtension, sanitizeFilename, selectedFiles, validateFile, validateFileCount,
 } from "@/lib/validation/files";
 
 const BUCKET = "proposal-materials";
@@ -85,7 +85,7 @@ export async function addMaterials(args: {
   }
 
   // Files
-  const files = args.files.filter((f) => f.name);
+  const files = selectedFiles(args.files);
   if (files.length) {
     const { count, error: countErr } = await admin
       .from("proposal_materials").select("id", { count: "exact", head: true })

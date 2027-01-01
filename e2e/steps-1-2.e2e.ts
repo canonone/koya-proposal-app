@@ -329,3 +329,28 @@ test("9. reloads produce no console errors or dev overlay issues", async ({ brow
   expect(serverErrors, "server errors in dev log").toEqual([]);
   await ctx.close();
 });
+
+// ---------- regression: pasted text and no file ----------
+test("10. pasted text with no file chosen saves with no notice banner", async ({ browser }) => {
+  const { ctx, page } = await newContext(browser, "case10");
+  await signIn(page, SALES);
+  await page.goto("/proposals/new");
+  await fillIntake(page, { ...COMPLETE, client_name: `${CLIENT} E`, company_name: `${COMPANY} E` });
+  await page.fill('[name="pasted_text"]', "E2E Test pasted only: no file chosen.");
+  await page.getByRole("button", { name: "Save proposal" }).click();
+  await page.waitForURL(/\/proposals\/[0-9a-f-]{36}/);
+  const main = await mainOf(page);
+  await expect(main).toContainText("E2E Test pasted only: no file chosen.");
+  await expect(page.locator("main:visible [role=status]")).toHaveCount(0); // no notice banner
+  expect(page.url()).not.toContain("notice=");
+  await shot(page, "10-pasted-only-no-notice");
+
+  // Same through the "Add material" form on the detail page.
+  await page.locator('main:visible textarea[name="pasted_text"]').fill("E2E Test second pasted note.");
+  await page.locator("main:visible").getByRole("button", { name: "Add material" }).click();
+  await page.waitForURL(/notice=/);
+  const notice = page.locator("main:visible [role=status]");
+  await expect(notice).toContainText("Added 1 item");
+  await expect(notice).not.toContainText("not allowed");
+  await ctx.close();
+});

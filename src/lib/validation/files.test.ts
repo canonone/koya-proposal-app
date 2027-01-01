@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_FILE_BYTES, sanitizeFilename, validateFile, validateFileCount } from "./files";
+import { MAX_FILE_BYTES, sanitizeFilename, selectedFiles, validateFile, validateFileCount } from "./files";
 
 describe("validateFile", () => {
   it("accepts txt, md and pdf (any case)", () => {
@@ -39,5 +39,25 @@ describe("sanitizeFilename", () => {
   });
   it("never returns an empty name", () => {
     expect(sanitizeFilename("...")).toBe("file");
+  });
+});
+
+describe("selectedFiles", () => {
+  it("ignores the empty entry a browser sends when no file is chosen", () => {
+    expect(selectedFiles([new File([], "")])).toEqual([]);
+    expect(selectedFiles([new File([], "undefined")])).toEqual([]);
+  });
+  it("ignores non-file entries", () => {
+    expect(selectedFiles(["text", null, undefined])).toEqual([]);
+  });
+  it("keeps real files, and keeps a real but empty file so it is rejected by name", () => {
+    const real = new File(["hello"], "notes.txt");
+    const emptyReal = new File([], "empty.txt");
+    const kept = selectedFiles([new File([], ""), real, emptyReal]);
+    expect(kept.map((f) => f.name)).toEqual(["notes.txt", "empty.txt"]);
+    expect(validateFile(emptyReal)).toMatch(/"empty\.txt" is empty/);
+  });
+  it("uses the real file name in rejection messages", () => {
+    expect(validateFile(new File(["x"], "report.docx"))).toMatch(/"report\.docx" is not allowed/);
   });
 });

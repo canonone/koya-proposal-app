@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import { addMaterials } from "@/lib/materials";
 import { validateIntake, type IntakeKey } from "@/lib/validation/intake";
-import { validateFileCount } from "@/lib/validation/files";
+import { selectedFiles, validateFileCount } from "@/lib/validation/files";
 
 export type CreateState = {
   values?: Record<string, string>;
@@ -22,7 +22,7 @@ export async function createProposal(_prev: CreateState, formData: FormData): Pr
     [...formData.entries()].filter(([, v]) => typeof v === "string"),
   ) as Record<string, string>;
   const pasted = typeof raw.pasted_text === "string" ? raw.pasted_text : "";
-  const files = formData.getAll("files").filter((f): f is File => f instanceof File && !!f.name);
+  const files = selectedFiles(formData.getAll("files"));
 
   const result = validateIntake(raw);
   const base = { values: result.values, pasted, missingOptional: result.missingOptional };

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addMaterials } from "@/lib/materials";
+import { selectedFiles } from "@/lib/validation/files";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,7 +21,7 @@ export async function addMaterial(formData: FormData) {
     back("Materials can only be added while the proposal is a draft or has changes requested.");
   }
 
-  const files = formData.getAll("files").filter((f): f is File => f instanceof File && !!f.name);
+  const files = selectedFiles(formData.getAll("files"));
   const pasted = String(formData.get("pasted_text") ?? "");
   if (!pasted.trim() && files.length === 0) back("Paste some text or choose a file first.");
 

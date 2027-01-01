@@ -37,3 +37,15 @@ export function sanitizeFilename(name: string): string {
   const cleaned = base.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "").slice(-100);
   return cleaned || "file";
 }
+
+/**
+ * The files the user actually chose. A form with no file chosen still submits one empty entry
+ * (size 0, and a name that is empty or the literal string "undefined"): ignore it. A real file
+ * that happens to be empty keeps its real name and is still rejected by validateFile.
+ */
+export function selectedFiles(entries: unknown[]): File[] {
+  return entries.filter(
+    (e): e is File =>
+      e instanceof File && !(e.size === 0 && (e.name === "" || e.name === "undefined")),
+  );
+}
