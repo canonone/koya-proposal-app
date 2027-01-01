@@ -11,3 +11,4 @@ export * from "./Table";
 export * from "./Tabs";
 export * from "./BackLink";
 export * from "./Panel";
+export * from "./JsonView";

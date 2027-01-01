@@ -1,8 +1,21 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { ScrollText } from "lucide-react";
+import clsx from "clsx";
 import { requireSession } from "@/lib/session";
 import { profileLabels } from "@/lib/approval/people";
 import { canOpenAdmin } from "@/lib/roles";
+import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
+import { Button, buttonClass } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input, Select } from "@/components/ui/Field";
+import { JsonView } from "@/components/ui/JsonView";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/Table";
+import { Tabs } from "@/components/ui/Tabs";
 import {
   applyPlan, buildLogPlan, logHref, LOG_STEPS, parseLogParams, searchFilter, splitPage, utcSeconds, type LogFilters,
 } from "@/lib/log/query";
@@ -11,17 +24,17 @@ type SP = Promise<Record<string, string | string[] | undefined>>;
 
 const EVENT_COLS = "id, proposal_id, step, outcome, message, details, actor_id, created_at";
 const ATTEMPT_COLS = "id, proposal_id, provider, to_email, subject, outcome, provider_message_id, error, idempotency_key, created_at";
-const selectCls = "rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900";
 
 type EventRow = { id: string; proposal_id: string; step: string; outcome: string; message: string | null; details: unknown; actor_id: string | null; created_at: string };
 type AttemptRow = { id: string; proposal_id: string; provider: string; to_email: string; subject: string | null; outcome: string; provider_message_id: string | null; error: string | null; idempotency_key: string; created_at: string };
 
 function Pager({ f, hasNext }: { f: LogFilters; hasNext: boolean }) {
+  const cls = (on: boolean) => buttonClass("secondary", "sm", on ? "" : "pointer-events-none opacity-50");
   return (
-    <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
-      {f.page > 1 ? <Link href={logHref(f, { page: f.page - 1 })} className="underline">&larr; Previous</Link> : <span className="text-gray-400">&larr; Previous</span>}
-      <span className="text-gray-700">Page {f.page}</span>
-      {hasNext ? <Link href={logHref(f, { page: f.page + 1 })} className="underline">Next &rarr;</Link> : <span className="text-gray-400">Next &rarr;</span>}
+    <nav aria-label="Pages" className="flex items-center justify-between gap-4 text-sm">
+      {f.page > 1 ? <Link href={logHref(f, { page: f.page - 1 })} className={cls(true)}>&larr; Previous</Link> : <span className={cls(false)} aria-disabled>&larr; Previous</span>}
+      <span className="num text-slate-700">Page {f.page}</span>
+      {hasNext ? <Link href={logHref(f, { page: f.page + 1 })} className={cls(true)}>Next &rarr;</Link> : <span className={cls(false)} aria-disabled>Next &rarr;</span>}
     </nav>
   );
 }
@@ -32,7 +45,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
   // (for an admin, all events). The page is technical detail, so it is admin only.
   const { supabase, role } = await requireSession();
   if (!canOpenAdmin(role)) {
-    return <p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">The log is for admins only. Your proposal page has an Activity panel.</p>;
+    return <Alert tone="warning">The log is for admins only. Your proposal page has an Activity panel.</Alert>;
   }
 
   let matching: string[] | null = null;
@@ -62,95 +75,136 @@ async function Content({ searchParams }: { searchParams: SP }) {
   const label = new Map((props ?? []).map((p) => [p.id as string, `${p.client_name || "(no name)"} / ${p.company_name || "(no company)"}`]));
   const emails = f.tab === "events" ? await profileLabels((rows as EventRow[]).map((r) => r.actor_id ?? "")) : {};
 
+  const who = (r: EventRow) => (r.actor_id ? emails[r.actor_id] ?? r.actor_id.slice(0, 8) : "public page");
+  const proposalLink = (r: { proposal_id: string }) => (
+    <Link href={`/proposals/${r.proposal_id}`} className="font-medium text-primary-700 hover:underline">{label.get(r.proposal_id) ?? r.proposal_id.slice(0, 8)}</Link>
+  );
+  const fail = (o: string) => o === "failure";
+  const outcomeBadge = (o: string) => <Badge tone={fail(o) ? "danger" : "success"}>{o}</Badge>;
+
   return (
     <div className="space-y-4">
-      <div className="flex gap-4 border-b border-gray-200 text-sm">
-        {(["events", "attempts"] as const).map((t) => (
-          <Link key={t} href={logHref({ ...f, page: 1, step: t === "attempts" ? null : f.step }, { tab: t })}
-            className={`-mb-px border-b-2 px-1 py-2 ${f.tab === t ? "border-gray-900 font-medium text-gray-900" : "border-transparent text-gray-600"}`}>
-            {t === "events" ? "Events" : "Send attempts"}
-          </Link>
-        ))}
-      </div>
+      <Tabs label="Log" tabs={(["events", "attempts"] as const).map((t) => ({
+        href: logHref({ ...f, page: 1, step: t === "attempts" ? null : f.step }, { tab: t }),
+        label: t === "events" ? "Events" : "Send attempts", active: f.tab === t,
+      }))} />
 
-      <form action="/log" method="get" className="flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3 text-sm">
-        <input type="hidden" name="tab" value={f.tab} />
-        {f.proposalId && <input type="hidden" name="proposal" value={f.proposalId} />}
-        <label className="text-gray-800">Outcome
-          <select name="outcome" defaultValue={f.outcome} className={`ml-2 ${selectCls}`}>
-            <option value="all">All</option>
-            <option value="failure">Failures only</option>
-          </select>
-        </label>
-        {f.tab === "events" && (
-          <label className="text-gray-800">Step
-            <select name="step" defaultValue={f.step ?? ""} className={`ml-2 ${selectCls}`}>
-              <option value="">All steps</option>
-              {LOG_STEPS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+      <Card className="p-3 sm:p-4">
+        <form action="/log" method="get" className="grid gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+          <input type="hidden" name="tab" value={f.tab} />
+          {f.proposalId && <input type="hidden" name="proposal" value={f.proposalId} />}
+          <label className="block text-xs font-medium text-slate-700">Outcome
+            <Select name="outcome" defaultValue={f.outcome} className="mt-1 lg:w-40">
+              <option value="all">All</option>
+              <option value="failure">Failures only</option>
+            </Select>
           </label>
-        )}
-        <label className="text-gray-800">Client or company
-          <input name="q" defaultValue={f.q} maxLength={80} className={`ml-2 ${selectCls}`} />
-        </label>
-        <button type="submit" className="rounded bg-gray-900 px-3 py-1.5 text-white">Filter</button>
-        <Link href="/log" className="py-1.5 underline">Clear</Link>
-      </form>
+          {f.tab === "events" && (
+            <label className="block text-xs font-medium text-slate-700">Step
+              <Select name="step" defaultValue={f.step ?? ""} className="mt-1 lg:w-40">
+                <option value="">All steps</option>
+                {LOG_STEPS.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Select>
+            </label>
+          )}
+          <label className="block text-xs font-medium text-slate-700 lg:min-w-64">Client or company
+            <Input name="q" defaultValue={f.q} maxLength={80} className="mt-1" />
+          </label>
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
+            <Button type="submit">Filter</Button>
+            <Link href="/log" className={buttonClass("ghost")}>Clear</Link>
+          </div>
+        </form>
+      </Card>
       {f.proposalId && (
-        <p className="text-sm text-gray-700">
-          Showing one proposal only (<Link href={`/proposals/${f.proposalId}`} className="underline">open it</Link>,{" "}
-          <Link href={logHref({ ...f, page: 1 }, { proposalId: null })} className="underline">show all</Link>).
+        <p className="text-sm text-slate-700">
+          Showing one proposal only (<Link href={`/proposals/${f.proposalId}`} className="font-medium text-primary-700 underline">open it</Link>,{" "}
+          <Link href={logHref({ ...f, page: 1 }, { proposalId: null })} className="font-medium text-primary-700 underline">show all</Link>).
         </p>
       )}
 
-      {loadError && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">Could not load the log: {loadError}</p>}
+      {loadError && <Alert tone="error" title="Could not load the log">{loadError}</Alert>}
       {!loadError && rows.length === 0 ? (
-        <p className="rounded border border-dashed border-gray-300 p-6 text-center text-gray-600">Nothing matches these filters.</p>
+        <EmptyState icon={ScrollText} title="Nothing matches these filters" />
       ) : f.tab === "events" ? (
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-gray-300 text-gray-700"><th className="py-2 pr-2">Time (UTC)</th><th className="pr-2">Proposal</th><th className="pr-2">Who</th><th className="pr-2">Step</th><th className="pr-2">Outcome</th><th>Message</th></tr>
-          </thead>
-          <tbody>
+        <>
+          <TableWrap className="hidden max-h-[70vh] overflow-y-auto md:block">
+            <Table>
+              <THead><tr><TH>Time (UTC)</TH><TH>Proposal</TH><TH>Who</TH><TH>Step</TH><TH>Outcome</TH><TH>Message</TH></tr></THead>
+              <tbody>
+                {(rows as EventRow[]).map((r) => (
+                  <TR key={r.id} className={clsx(fail(r.outcome) && "bg-danger-50/70 hover:bg-danger-50")}>
+                    <TD className="num whitespace-nowrap text-slate-700">{utcSeconds(r.created_at)}</TD>
+                    <TD>{proposalLink(r)}</TD>
+                    <TD className="break-all">{who(r)}</TD>
+                    <TD>{r.step}</TD>
+                    <TD>{outcomeBadge(r.outcome)}</TD>
+                    <TD className="min-w-64">
+                      <details className="group">
+                        <summary className="cursor-pointer break-words marker:text-slate-400">{r.message || "(no message)"}</summary>
+                        <div className="mt-2"><JsonView value={r.details ?? "No details."} /></div>
+                      </details>
+                    </TD>
+                  </TR>
+                ))}
+              </tbody>
+            </Table>
+          </TableWrap>
+          <ul className="space-y-3 md:hidden">
             {(rows as EventRow[]).map((r) => (
-              <tr key={r.id} className={`border-b border-gray-200 align-top ${r.outcome === "failure" ? "bg-red-50 text-red-900" : "text-gray-900"}`}>
-                <td className="whitespace-nowrap py-2 pr-2">{utcSeconds(r.created_at)}</td>
-                <td className="pr-2"><Link href={`/proposals/${r.proposal_id}`} className="underline">{label.get(r.proposal_id) ?? r.proposal_id.slice(0, 8)}</Link></td>
-                <td className="pr-2 break-all">{r.actor_id ? emails[r.actor_id] ?? r.actor_id.slice(0, 8) : "public page"}</td>
-                <td className="pr-2">{r.step}</td>
-                <td className={`pr-2 ${r.outcome === "failure" ? "font-semibold" : ""}`}>{r.outcome}</td>
-                <td>
+              <li key={r.id}>
+                <Card className={clsx("space-y-2 p-3.5", fail(r.outcome) && "border-danger-200 bg-danger-50/70")}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="num text-xs text-slate-600">{utcSeconds(r.created_at)}</span>
+                    {outcomeBadge(r.outcome)}
+                  </div>
+                  <p className="text-sm"><strong>{r.step}</strong> &middot; {proposalLink(r)}</p>
+                  <p className="break-all text-xs text-slate-600">{who(r)}</p>
                   <details>
-                    <summary className="cursor-pointer">{r.message || "(no message)"}</summary>
-                    <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-900 p-3 text-xs text-gray-100">
-                      {r.details ? JSON.stringify(r.details, null, 2) : "No details."}
-                    </pre>
+                    <summary className="cursor-pointer break-words text-sm text-slate-900">{r.message || "(no message)"}</summary>
+                    <div className="mt-2"><JsonView value={r.details ?? "No details."} /></div>
                   </details>
-                </td>
-              </tr>
+                </Card>
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </>
       ) : (
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-gray-300 text-gray-700"><th className="py-2 pr-2">Time (UTC)</th><th className="pr-2">Proposal</th><th className="pr-2">Provider</th><th className="pr-2">To</th><th className="pr-2">Outcome</th><th className="pr-2">Idempotency key</th><th className="pr-2">Message id</th><th>Error</th></tr>
-          </thead>
-          <tbody>
+        <>
+          <TableWrap className="hidden max-h-[70vh] overflow-y-auto md:block">
+            <Table>
+              <THead><tr><TH>Time (UTC)</TH><TH>Proposal</TH><TH>Provider</TH><TH>To</TH><TH>Outcome</TH><TH>Idempotency key</TH><TH>Message id</TH><TH>Error</TH></tr></THead>
+              <tbody>
+                {(rows as AttemptRow[]).map((r) => (
+                  <TR key={r.id} className={clsx(fail(r.outcome) && "bg-danger-50/70 hover:bg-danger-50")}>
+                    <TD className="num whitespace-nowrap text-slate-700">{utcSeconds(r.created_at)}</TD>
+                    <TD>{proposalLink(r)}</TD>
+                    <TD>{r.provider}</TD>
+                    <TD className="break-all">{r.to_email}</TD>
+                    <TD>{outcomeBadge(r.outcome)}</TD>
+                    <TD className="break-all font-mono text-xs">{r.idempotency_key}</TD>
+                    <TD className="break-all font-mono text-xs">{r.provider_message_id ?? ""}</TD>
+                    <TD className="min-w-48 break-words">{r.error ?? ""}</TD>
+                  </TR>
+                ))}
+              </tbody>
+            </Table>
+          </TableWrap>
+          <ul className="space-y-3 md:hidden">
             {(rows as AttemptRow[]).map((r) => (
-              <tr key={r.id} className={`border-b border-gray-200 align-top ${r.outcome === "failure" ? "bg-red-50 text-red-900" : "text-gray-900"}`}>
-                <td className="whitespace-nowrap py-2 pr-2">{utcSeconds(r.created_at)}</td>
-                <td className="pr-2"><Link href={`/proposals/${r.proposal_id}`} className="underline">{label.get(r.proposal_id) ?? r.proposal_id.slice(0, 8)}</Link></td>
-                <td className="pr-2">{r.provider}</td>
-                <td className="pr-2 break-all">{r.to_email}</td>
-                <td className={`pr-2 ${r.outcome === "failure" ? "font-semibold" : ""}`}>{r.outcome}</td>
-                <td className="pr-2 break-all font-mono text-xs">{r.idempotency_key}</td>
-                <td className="pr-2 break-all font-mono text-xs">{r.provider_message_id ?? ""}</td>
-                <td className="break-words">{r.error ?? ""}</td>
-              </tr>
+              <li key={r.id}>
+                <Card className={clsx("space-y-1.5 p-3.5 text-sm", fail(r.outcome) && "border-danger-200 bg-danger-50/70")}>
+                  <div className="flex items-center justify-between gap-2"><span className="num text-xs text-slate-600">{utcSeconds(r.created_at)}</span>{outcomeBadge(r.outcome)}</div>
+                  <p>{proposalLink(r)} &middot; {r.provider}</p>
+                  <p className="break-all text-xs text-slate-600">To {r.to_email}</p>
+                  <p className="break-all font-mono text-xs text-slate-600">{r.idempotency_key}</p>
+                  {r.provider_message_id && <p className="break-all font-mono text-xs text-slate-600">{r.provider_message_id}</p>}
+                  {r.error && <p className="break-words text-danger-700">{r.error}</p>}
+                </Card>
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </>
       )}
       <Pager f={f} hasNext={hasNext} />
     </div>
@@ -159,9 +213,9 @@ async function Content({ searchParams }: { searchParams: SP }) {
 
 export default function LogPage(props: { searchParams: SP }) {
   return (
-    <main className="mx-auto max-w-6xl space-y-4 p-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Log</h1>
-      <Suspense fallback={<p className="text-gray-500">Loading...</p>}>
+    <main className="space-y-5">
+      <PageHeader title="Log" description="Every step recorded on every proposal. Admins only." />
+      <Suspense fallback={<div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-64" /></div>}>
         <Content searchParams={props.searchParams} />
       </Suspense>
     </main>

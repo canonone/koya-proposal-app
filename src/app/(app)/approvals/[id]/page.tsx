@@ -1,7 +1,12 @@
 import { Suspense } from "react";
-import Link from "next/link";
+import { CheckCircle2, MessageSquareWarning } from "lucide-react";
 import { requireSession } from "@/lib/session";
-import { StatusBadge } from "@/components/StatusBadge";
+import { Alert } from "@/components/ui/Alert";
+import { BackLink } from "@/components/ui/BackLink";
+import { StatusBadge } from "@/components/ui/Badge";
+import { Card, Section } from "@/components/ui/Card";
+import { Field, Textarea } from "@/components/ui/Field";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { PendingButton } from "@/components/PendingButton";
 import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
@@ -11,12 +16,11 @@ import { FindingsPanel, SectionCard, type SectionVersion } from "@/app/(app)/pro
 import { approveAction, requestChangesAction } from "./actions";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const areaCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
 
 const Message = ({ children }: { children: React.ReactNode }) => (
   <div className="space-y-3">
-    <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">{children}</p>
-    <Link href="/approvals" className="text-sm underline">&larr; Back to approvals</Link>
+    <Alert tone="warning">{children}</Alert>
+    <BackLink href="/approvals">Back to approvals</BackLink>
   </div>
 );
 
@@ -49,97 +53,102 @@ async function Review({ params, searchParams }: {
   const submitDetails = (submit?.details ?? {}) as { round?: number };
 
   return (
-    <div className="space-y-6">
-      <Link href="/approvals" className="text-sm text-gray-600 underline">&larr; Back to approvals</Link>
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">{p.company_name || "Proposal"}</h1>
-        <StatusBadge status={p.status} />
-      </div>
-      <p className="text-sm text-gray-700">
-        Submitted by <strong>{submittedBy}</strong>
-        {submit?.created_at ? <> on <strong>{String(submit.created_at).replace("T", " ").slice(0, 16)} UTC</strong></> : null}
-        {submitDetails.round ? <> (round {submitDetails.round})</> : null}. Read-only review.
-      </p>
+    <div className="space-y-5">
+      <header className="space-y-2">
+        <BackLink href="/approvals">Back to approvals</BackLink>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{p.company_name || "Proposal"}</h1>
+          <StatusBadge status={p.status} />
+        </div>
+        <p className="text-sm text-slate-600">
+          Submitted by <strong className="font-semibold text-slate-800">{submittedBy}</strong>
+          {submit?.created_at ? <> on <strong className="num font-semibold text-slate-800">{String(submit.created_at).replace("T", " ").slice(0, 16)} UTC</strong></> : null}
+          {submitDetails.round ? <> (round {submitDetails.round})</> : null}. Read-only review.
+        </p>
+      </header>
 
-      {notice && (
-        <div role="alert" className="whitespace-pre-line rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{notice}</div>
-      )}
+      {notice && <Alert tone="error">{notice}</Alert>}
 
       {pending && !isCreator ? (
-        <section className="grid gap-4 rounded border border-gray-200 bg-white p-4 md:grid-cols-2">
-          <form action={approveAction} className="space-y-2">
-            <h2 className="font-semibold text-gray-900">Approve</h2>
-            <input type="hidden" name="proposal_id" value={id} />
-            <label className="block text-sm text-gray-800">
-              Comment (optional)
-              <textarea name="comment" rows={3} maxLength={MAX_COMMENT} className={areaCls} />
-            </label>
-            <PendingButton label="Approve" pendingLabel="Approving..." className="rounded bg-green-700 px-4 py-2 text-sm text-white disabled:opacity-60" />
-          </form>
-          <form action={requestChangesAction} className="space-y-2">
-            <h2 className="font-semibold text-gray-900">Request changes</h2>
-            <input type="hidden" name="proposal_id" value={id} />
-            <label className="block text-sm text-gray-800">
-              Comment (required: say what to fix)
-              <textarea name="comment" rows={3} required maxLength={MAX_COMMENT} className={areaCls} />
-            </label>
-            <PendingButton label="Request changes" pendingLabel="Sending..." className="rounded bg-orange-700 px-4 py-2 text-sm text-white disabled:opacity-60" />
-          </form>
-        </section>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card className="p-4 sm:p-5">
+            <form action={approveAction} className="space-y-3">
+              <h2 className="flex items-center gap-2 font-semibold text-slate-900"><CheckCircle2 className="size-5 text-success-700" aria-hidden />Approve</h2>
+              <input type="hidden" name="proposal_id" value={id} />
+              <Field label="Comment (optional)" htmlFor="approve-comment">
+                <Textarea id="approve-comment" name="comment" rows={3} maxLength={MAX_COMMENT} />
+              </Field>
+              <PendingButton label="Approve" pendingLabel="Approving..." variant="primary" size="md" className="w-full sm:w-auto" />
+            </form>
+          </Card>
+          <Card className="border-danger-200 p-4 sm:p-5">
+            <form action={requestChangesAction} className="space-y-3">
+              <h2 className="flex items-center gap-2 font-semibold text-slate-900"><MessageSquareWarning className="size-5 text-danger-700" aria-hidden />Request changes</h2>
+              <input type="hidden" name="proposal_id" value={id} />
+              <Field label="Comment (required: say what to fix)" htmlFor="changes-comment" required>
+                <Textarea id="changes-comment" name="comment" rows={3} required maxLength={MAX_COMMENT} />
+              </Field>
+              <PendingButton label="Request changes" pendingLabel="Sending..." variant="danger" size="md" className="w-full sm:w-auto" />
+            </form>
+          </Card>
+        </div>
       ) : pending ? (
-        <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">You created this proposal, so you cannot decide on it. Another manager must do that.</p>
+        <Alert tone="warning">You created this proposal, so you cannot decide on it. Another manager must do that.</Alert>
       ) : (
-        <p className="rounded border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800">
-          This proposal is &ldquo;{String(p.status).replace(/_/g, " ")}&rdquo;, so it is no longer waiting for a decision.
-        </p>
+        <Alert tone="info">This proposal is &ldquo;{String(p.status).replace(/_/g, " ")}&rdquo;, so it is no longer waiting for a decision.</Alert>
       )}
 
-      <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
-        <h2 className="font-semibold text-gray-900">Intake</h2>
-        <dl className="space-y-3 text-sm">
-          {INTAKE_FIELDS.map((f) => {
-            const value = p[f.key] as string | null;
-            return (
-              <div key={f.key}>
-                <dt className="font-medium text-gray-700">{f.label}</dt>
-                <dd className="whitespace-pre-wrap text-gray-900">{value || <span className="text-amber-700">Not provided</span>}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      </section>
-
-      <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
-        <h2 className="font-semibold text-gray-900">Supporting material</h2>
-        {(materials ?? []).length === 0 ? (
-          <p className="text-sm text-gray-600">No supporting material.</p>
-        ) : (
-          <ul className="space-y-3 text-sm">
-            {materials!.map((m) => (
-              <li key={m.id} className="rounded bg-gray-50 p-3">
-                <div className="font-medium text-gray-900">
-                  {m.filename ?? "Pasted text"}
-                  {m.size_bytes != null && <span className="ml-2 font-normal text-gray-600">{(m.size_bytes / 1024).toFixed(1)} KB</span>}
-                </div>
-                <p className="mt-1 whitespace-pre-wrap text-gray-700">{(m.extracted_text ?? "").slice(0, 600)}{(m.extracted_text ?? "").length > 600 ? "..." : ""}</p>
-              </li>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="order-2 min-w-0 lg:order-none">
+          <Card className="divide-y divide-slate-100">
+            {sections.length === 0 && <p className="p-6 text-sm text-slate-600">No proposal text has been generated yet.</p>}
+            {sections.map((x) => (
+              <SectionCard key={x.section_key} proposalId={id} canEdit={false} findings={findings} versions={[x]} />
             ))}
-          </ul>
-        )}
-      </section>
-
-      <FindingsPanel proposalId={id} sections={sections} findings={findings} canEdit={false} />
-      {sections.map((x) => (
-        <SectionCard key={x.section_key} proposalId={id} canEdit={false} findings={findings} versions={[x]} />
-      ))}
+          </Card>
+        </div>
+        <div className="order-1 space-y-5 lg:order-none">
+          <Section title="Gaps and warnings"><FindingsPanel proposalId={id} sections={sections} findings={findings} canEdit={false} /></Section>
+          <Section title="Supporting material">
+            {(materials ?? []).length === 0 ? (
+              <p className="text-sm text-slate-600">No supporting material.</p>
+            ) : (
+              <ul className="space-y-2.5 text-sm">
+                {materials!.map((m) => (
+                  <li key={m.id} className="rounded-control bg-slate-50 p-3">
+                    <div className="font-medium text-slate-900">
+                      {m.filename ?? "Pasted text"}
+                      {m.size_bytes != null && <span className="num ml-2 font-normal text-slate-600">{(m.size_bytes / 1024).toFixed(1)} KB</span>}
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{(m.extracted_text ?? "").slice(0, 600)}{(m.extracted_text ?? "").length > 600 ? "..." : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+          <Section title="Intake">
+            <dl className="space-y-3 text-sm">
+              {INTAKE_FIELDS.map((f) => {
+                const value = p[f.key] as string | null;
+                return (
+                  <div key={f.key}>
+                    <dt className="text-xs font-medium text-slate-600">{f.label}</dt>
+                    <dd className="whitespace-pre-wrap break-words text-slate-900">{value || <span className="text-warning-800">Not provided</span>}</dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </Section>
+        </div>
+      </div>
     </div>
   );
 }
 
 export default function ReviewPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
   return (
-    <main className="mx-auto max-w-3xl space-y-4 p-8">
-      <Suspense fallback={<p className="text-gray-500">Loading...</p>}>
+    <main>
+      <Suspense fallback={<div className="space-y-4"><Skeleton className="h-8 w-72" /><Skeleton className="h-40" /><Skeleton className="h-96" /></div>}>
         <Review params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </main>

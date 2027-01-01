@@ -1,11 +1,14 @@
 import Link from "next/link";
+import { SearchX } from "lucide-react";
+import { buttonClass } from "@/components/ui/Button";
 
 export default function NotFound() {
   return (
-    <main className="mx-auto max-w-xl space-y-4 p-8">
-      <h1 className="text-2xl font-semibold text-gray-900">Page not found</h1>
-      <p className="text-gray-700">That page does not exist, or you may not have access to it.</p>
-      <Link href="/proposals" className="inline-block rounded border border-gray-300 bg-white px-4 py-2 text-sm text-gray-900">Back to proposals</Link>
+    <main className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center space-y-4 px-4 py-10 text-center">
+      <div className="grid size-12 place-items-center rounded-full bg-primary-50 text-primary-600"><SearchX className="size-6" aria-hidden /></div>
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Page not found</h1>
+      <p className="text-slate-700">That page does not exist, or you may not have access to it.</p>
+      <Link href="/proposals" className={buttonClass("secondary")}>Back to proposals</Link>
     </main>
   );
 }

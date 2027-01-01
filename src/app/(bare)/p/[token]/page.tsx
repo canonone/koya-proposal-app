@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import ReactMarkdown from "react-markdown";
 import { createDeliveryStore } from "@/lib/delivery/store";
 import { loadClientPage, type ClientPage } from "@/lib/delivery/client-page";
+import { CalendarDays, UserRound } from "lucide-react";
+import { Brand } from "@/components/shell/Brand";
 import { PrintButton } from "./print-button";
 
 // Public page, no sign-in. Never indexed.
@@ -13,11 +15,27 @@ export const metadata: Metadata = {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto max-w-3xl bg-white p-8 text-gray-900 print:max-w-none print:p-0">
-      {/* The internal navigation is for signed-in staff only: never part of the client page. */}
-      <style>{`nav[aria-label="Main"] { display: none; }`}</style>
-      {children}
-    </main>
+    <div className="min-h-screen bg-slate-50 print:bg-white">
+      {/* Slim brand band. Hidden when printing: the PDF is just the document. */}
+      <div className="border-b border-slate-200 bg-white print:hidden">
+        <div className="mx-auto flex h-12 max-w-3xl items-center px-4 sm:px-6"><Brand /></div>
+      </div>
+      <main className="mx-auto max-w-3xl px-4 py-6 text-slate-900 sm:px-6 sm:py-10 print:max-w-none print:p-0">
+        {children}
+      </main>
+      <footer className="mx-auto max-w-3xl px-4 pb-10 text-center text-xs text-slate-500 sm:px-6 print:hidden">
+        Prepared with Koya Proposals. This page is private to you; please do not forward the link.
+      </footer>
+    </div>
+  );
+}
+
+function Notice({ title, children, alert }: { title: string; children: React.ReactNode; alert?: boolean }) {
+  return (
+    <div className="rounded-card border border-slate-200 bg-white p-6 text-center shadow-card sm:p-10">
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <p role={alert ? "alert" : undefined} className="mx-auto mt-2 max-w-md text-slate-700">{children}</p>
+    </div>
   );
 }
 
@@ -34,42 +52,44 @@ async function Proposal({ params }: { params: Promise<{ token: string }> }) {
   if (page.kind === "unavailable") {
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">This proposal is not available</h1>
-        <p className="mt-2 text-gray-700">The link may be wrong, or the proposal is not ready to be viewed.</p>
+        <Notice title="This proposal is not available">The link may be wrong, or the proposal is not ready to be viewed.</Notice>
       </Shell>
     );
   }
   if (page.kind === "error") {
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">This proposal could not be displayed</h1>
-        <p role="alert" className="mt-2 text-gray-700">{page.message}</p>
+        <Notice title="This proposal could not be displayed" alert>{page.message}</Notice>
       </Shell>
     );
   }
   return (
     <Shell>
-      <header className="mb-6 space-y-1 border-b border-gray-300 pb-4">
-        <h1 className="text-3xl font-semibold">{page.title}</h1>
-        <p className="text-gray-700">{page.preparedBy}</p>
-        <p className="text-gray-700">{page.date}</p>
-        <div className="pt-3 print:hidden"><PrintButton /></div>
-      </header>
-      {page.sections.map((s) => (
-        <section key={s.key} className="mb-6 break-inside-avoid-page">
-          <h2 className="mb-2 text-xl font-semibold">{s.title}</h2>
-          <div className="space-y-3 [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:ml-5 [&_ol]:list-decimal [&_ul]:ml-5 [&_ul]:list-disc">
-            <ReactMarkdown>{s.content}</ReactMarkdown>
-          </div>
-        </section>
-      ))}
+      <article className="rounded-card border border-slate-200 bg-white shadow-card print:rounded-none print:border-0 print:shadow-none">
+        <header className="space-y-3 border-b border-slate-200 px-5 pb-6 pt-7 sm:px-10 sm:pt-10 print:px-0 print:pt-0">
+          <h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-4xl">{page.title}</h1>
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+            <span className="inline-flex items-center gap-1.5"><UserRound className="size-4 text-slate-400 print:hidden" aria-hidden />{page.preparedBy}</span>
+            <span className="num inline-flex items-center gap-1.5"><CalendarDays className="size-4 text-slate-400 print:hidden" aria-hidden />{page.date}</span>
+          </p>
+          <div className="pt-1 print:hidden"><PrintButton /></div>
+        </header>
+        <div className="divide-y divide-slate-100 px-5 sm:px-10 print:divide-y-0 print:px-0">
+          {page.sections.map((s) => (
+            <section key={s.key} className="break-inside-avoid-page py-7 first:pt-7 print:py-4">
+              <h2 className="mb-3 text-xl font-semibold tracking-tight text-slate-900">{s.title}</h2>
+              <div className="prose-doc"><ReactMarkdown>{s.content}</ReactMarkdown></div>
+            </section>
+          ))}
+        </div>
+      </article>
     </Shell>
   );
 }
 
 export default function ClientProposalPage(props: { params: Promise<{ token: string }> }) {
   return (
-    <Suspense fallback={<Shell><p className="text-gray-500">Loading...</p></Shell>}>
+    <Suspense fallback={<Shell><div className="skeleton h-96" aria-busy="true" aria-label="Loading proposal" /></Shell>}>
       <Proposal params={props.params} />
     </Suspense>
   );
