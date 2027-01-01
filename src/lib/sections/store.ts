@@ -2,10 +2,11 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import type { MaterialData } from "@/lib/generation/types";
+import type { ApprovalStore } from "@/lib/approval/service";
 import type { EventInput, ProposalRow, SectionRow, SectionStore } from "./service";
 
 /** Supabase-backed store (service role). Writes to sections go through the two SQL functions from migration 0002. */
-export function createSupabaseStore(): SectionStore {
+export function createSupabaseStore(): SectionStore & ApprovalStore {
   const admin = createAdminClient();
   return {
     async getProposal(id) {
@@ -39,6 +40,12 @@ export function createSupabaseStore(): SectionStore {
       });
       if (error) throw new Error(`Could not change the current version: ${error.message}`);
       return data as SectionRow;
+    },
+    /** One conditional UPDATE ... WHERE status IN (...) RETURNING *. Null means the status did not match. */
+    async transition(id, from, patch) {
+      const { data, error } = await admin.from("proposals").update(patch).eq("id", id).in("status", from).select().maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data as ProposalRow | null) ?? null;
     },
     async updateProposal(id, patch) {
       const { error } = await admin.from("proposals").update(patch).eq("id", id);

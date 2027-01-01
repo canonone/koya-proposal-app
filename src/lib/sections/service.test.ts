@@ -284,7 +284,24 @@ describe("dismissal", () => {
     expect(store.events.at(-1)!.details).toMatchObject({ reason: "Agreed on the call", key: "$9,999" });
   });
 
-  it("allows an empty reason, and dismisses an other_placeholder", async () => {
+  it("refuses to dismiss an unsupported number without a reason (empty or only spaces) and changes nothing", async () => {
+    for (const reason of ["", "   \n "]) {
+      const { store, deps } = setup({ gaps });
+      const err = await refusal(dismissFinding(deps, OWNER, "p1", { section: "pricing", type: "unsupported_number", key: "$9,999" }, reason));
+      expect(err.code).toBe("validation");
+      expect(err.message).toMatch(/reason is required/i);
+      expect(store.proposal.gaps![0]).not.toHaveProperty("dismissed");
+      expect(store.patches).toHaveLength(0);
+    }
+  });
+
+  it("allows an other_placeholder to be dismissed without a reason", async () => {
+    const { store, deps } = setup({ gaps });
+    await dismissFinding(deps, OWNER, "p1", { section: "timeline", type: "other_placeholder", key: "kickoff_date" }, "  ");
+    expect(store.proposal.gaps![1]).toMatchObject({ dismissed: { reason: null } });
+  });
+
+  it("dismisses an other_placeholder (empty reason allowed)", async () => {
     const { store, deps } = setup({ gaps });
     await dismissFinding(deps, OWNER, "p1", { section: "timeline", type: "other_placeholder", key: "kickoff_date" }, "");
     expect(store.proposal.gaps![1]).toMatchObject({ dismissed: { reason: null } });

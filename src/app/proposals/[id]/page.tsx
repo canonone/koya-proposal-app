@@ -5,6 +5,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { addMaterial } from "./actions";
 import { generateSections } from "./generate-action";
+import { submitProposal } from "./submit-action";
+import { PendingButton } from "@/components/PendingButton";
 import { GenerateButton } from "./generate-button";
 import { FindingsPanel, SectionCard, type SectionVersion } from "./sections-view";
 import { FALLBACK_LABEL } from "@/lib/generation/template";
@@ -51,6 +53,12 @@ async function Detail({ params, searchParams }: {
     .from("proposal_events").select("outcome, details")
     .eq("proposal_id", id).eq("step", "generate").eq("outcome", "success")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  // Who approved or asked for changes last (the owner can read the events of their own proposals).
+  const { data: decisionEvent } = await supabase
+    .from("proposal_events").select("step, created_at, details")
+    .eq("proposal_id", id).in("step", ["approve", "reject"]).eq("outcome", "success")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const decisionBy = ((decisionEvent?.details ?? {}) as { by_email?: string | null }).by_email || "an approver";
   const gen = (genEvent?.details ?? {}) as {
     model?: string; used_fallback?: boolean; failure_reason?: string; materials_truncated?: boolean;
   };
@@ -80,10 +88,42 @@ async function Detail({ params, searchParams }: {
           {notice}
         </div>
       )}
-      {err && (
-        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      {err && !(notice && err.message && notice.includes(err.message)) && (
+        <div role="alert" className="whitespace-pre-line rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <strong>Failed at step &ldquo;{err.step ?? "unknown"}&rdquo;{err.at ? ` (${err.at})` : ""}:</strong> {err.message}
         </div>
+      )}
+
+      {p.status === "pending_approval" && (
+        <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Waiting for approval.</strong> The proposal is read-only until an approver responds.
+          {role === "approver" && p.created_by !== user.id && (
+            <> <Link href={`/approvals/${id}`} className="underline">Review and decide</Link></>
+          )}
+        </div>
+      )}
+      {p.status === "changes_requested" && (
+        <div role="status" className="whitespace-pre-line rounded border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          <strong>Changes requested by {decisionBy}:</strong> {p.approval_comment || "(no comment)"}
+          {isOwner && <div className="mt-1 text-orange-800">You can edit the proposal again, then submit it once more.</div>}
+        </div>
+      )}
+      {p.status === "approved" && (
+        <div role="status" className="whitespace-pre-line rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900">
+          <strong>Approved by {decisionBy} on {p.approved_at ? String(p.approved_at).slice(0, 10) : "(date unknown)"}.</strong>
+          {p.approval_comment ? <> Comment: {p.approval_comment}</> : null}
+        </div>
+      )}
+
+      {canEdit && sections.length > 0 && (
+        <form action={submitProposal} className="flex flex-wrap items-center gap-3 rounded border border-gray-200 bg-white p-4">
+          <input type="hidden" name="proposal_id" value={id} />
+          <PendingButton label="Submit for approval" pendingLabel="Submitting..."
+            className="rounded bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-60" />
+          <span className="text-sm text-gray-600">
+            Open gaps and unsupported numbers that are not dismissed block submission.
+          </span>
+        </form>
       )}
 
       <section className="space-y-3 rounded border border-gray-200 bg-white p-4">

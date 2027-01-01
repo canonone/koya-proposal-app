@@ -132,7 +132,9 @@ export function FindingsPanel({ proposalId, sections, findings, canEdit }: {
                             <input type="hidden" name="section" value={f.section} />
                             <input type="hidden" name="type" value={f.type} />
                             <input type="hidden" name="key" value={idOf(f)} />
-                            <input name="reason" maxLength={MAX_REASON} placeholder="Reason (optional)"
+                            <input name="reason" maxLength={MAX_REASON} required={f.type === "unsupported_number"}
+                              placeholder={f.type === "unsupported_number" ? "Reason (required)" : "Reason (optional)"}
+                              aria-label={f.type === "unsupported_number" ? "Reason for dismissing (required)" : "Reason for dismissing (optional)"}
                               className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900" />
                             <PendingButton label="Dismiss" pendingLabel="Dismissing..." className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 disabled:opacity-60" />
                           </form>
@@ -146,7 +148,7 @@ export function FindingsPanel({ proposalId, sections, findings, canEdit }: {
           ))}
           <p className="text-gray-600">
             {openGaps.length} open gap{openGaps.length === 1 ? "" : "s"} and {open.length - openGaps.length} open warning{open.length - openGaps.length === 1 ? "" : "s"}.
-            A proposal with open gaps cannot be submitted for approval (step 5).
+            A proposal with open gaps, or with unsupported numbers that are not dismissed, cannot be submitted for approval.
           </p>
         </div>
       )}

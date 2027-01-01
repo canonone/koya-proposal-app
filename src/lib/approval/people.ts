@@ -1,0 +1,10 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+/** Display names for user ids (service role, because profiles are readable only by their owner). Call only after a role check. */
+export async function profileNames(ids: string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return {};
+  const { data } = await createAdminClient().from("profiles").select("id, full_name, email").in("id", unique);
+  return Object.fromEntries((data ?? []).map((r) => [r.id as string, (r.full_name as string) || (r.email as string) || (r.id as string)]));
+}

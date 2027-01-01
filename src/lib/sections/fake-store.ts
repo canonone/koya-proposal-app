@@ -1,13 +1,15 @@
 // In-memory SectionStore for unit tests. It mimics the SQL functions in migration 0002:
 // each write is serialised (the row lock) and the "one current row per section" index is enforced.
 import { SECTION_KEYS, SECTION_TITLES, type Finding, type IntakeData, type MaterialData } from "../generation/types";
+import type { ApprovalStore } from "../approval/service";
 import type { EventInput, ProposalRow, SectionRow, SectionStore } from "./service";
 
 export const OWNER = { id: "user-owner", role: "salesperson" };
 export const OTHER_SALESPERSON = { id: "user-other", role: "salesperson" };
-export const APPROVER = { id: "user-approver", role: "approver" };
+export const APPROVER = { id: "user-approver", role: "approver", email: "approver@example.test" };
+export const APPROVER_2 = { id: "user-approver-2", role: "approver", email: "approver2@example.test" };
 
-export class FakeStore implements SectionStore {
+export class FakeStore implements SectionStore, ApprovalStore {
   proposal: ProposalRow;
   sections: SectionRow[] = [];
   materials: MaterialData[] = [];
@@ -19,7 +21,10 @@ export class FakeStore implements SectionStore {
   private clock = 0;
 
   constructor(intake: IntakeData, status = "draft", gaps: Finding[] = []) {
-    this.proposal = { ...intake, id: "p1", created_by: OWNER.id, status, gaps };
+    this.proposal = {
+      ...intake, id: "p1", created_by: OWNER.id, status, gaps,
+      approval_round: 0, approved_by: null, approved_at: null, approval_comment: null,
+    };
     for (const key of SECTION_KEYS) {
       this.sections.push(this.row(key, 1, `Original ${key} text.`, true, "generated"));
     }
@@ -70,6 +75,16 @@ export class FakeStore implements SectionStore {
       for (const s of this.sections) if (s.section_key === key) s.is_current = s.version === version;
       this.assertOneCurrent(key);
       return { ...target };
+    });
+  }
+  /** Mimics UPDATE ... WHERE status IN (...) RETURNING *: serialised, so only one caller can match. */
+  transition(_id: string, from: string[], patch: Record<string, unknown>) {
+    return this.serial(async () => {
+      await Promise.resolve();
+      if (!from.includes(this.proposal.status)) return null;
+      this.patches.push(patch);
+      Object.assign(this.proposal, patch);
+      return { ...this.proposal };
     });
   }
   async updateProposal(_id: string, patch: Record<string, unknown>) {

@@ -62,3 +62,14 @@ After each change, only that section's gaps and warnings are recomputed (pricing
 Approvers, non-owners, and proposals in `pending_approval`, `sending`, `sent` or `send_failed` are refused on the server. Changing an `approved` proposal returns it to `draft` and clears `approved_by`, `approved_at` and `approval_comment`.
 
 Tests: `npm test` (Claude mocked; an in-memory store mimics the SQL locking).
+
+## Step 5: submit, approve, request changes
+
+No new migration. Everything uses the tables from `0001`.
+
+- **Submit** (owner, `draft` or `changes_requested`): the button is on `/proposals/[id]`. It needs all six sections and is refused while any `[TO CONFIRM: <intake field>]` gap is open or any unsupported number is not dismissed. A dismissed number counts as resolved (the reason is optional). `other_placeholder` notes never block. The refusal lists each blocker with its section. On success the status becomes `pending_approval`, `approval_round` goes up by 1, and a `submit` event stores the version number of each section. The proposal is then read-only with a "Waiting for approval" banner.
+- **Approvals** (approver only): `/approvals` is the queue (client, company, salesperson, submitted time). The nav shows an "Approvals" link with the pending count. `/approvals/[id]` is a read-only review with two forms: **Approve** (optional comment) and **Request changes** (comment required).
+- **Rules, enforced on the server:** only an approver can decide; an approver cannot decide on a proposal they created; the status must be `pending_approval`. Approve and request changes each use one conditional update (`where status = 'pending_approval'`), so two clicks or two approvers cannot both act. The loser sees "This proposal was already handled."
+- **Request changes** sets `changes_requested` and stores the comment. The owner sees "Changes requested by <email>: <comment>" and can edit again with the step 4 rules. Approving sets `approved_by`, `approved_at` and `approval_comment`; the owner sees "Approved by <email> on <date>". Editing an approved proposal (step 4) returns it to `draft`, clears those fields and removes the banner.
+- **Failures:** every failure writes a `failure` event with the step name and the real message. A blocked submit and a real error (for example a database error) also set `last_error`. Refused roles and lost races are logged but do not set `last_error`.
+- Tests: `npm test` (mocked; an in-memory store mimics the conditional update).

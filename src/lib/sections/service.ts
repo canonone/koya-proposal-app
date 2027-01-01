@@ -10,7 +10,7 @@ import {
 } from "../generation/types";
 import { validateIntake, type IntakeKey } from "../validation/intake";
 
-export type Actor = { id: string; role: string | null };
+export type Actor = { id: string; role: string | null; email?: string };
 
 export type SectionRow = {
   id: string; proposal_id: string; section_key: string; title: string; content: string;
@@ -18,9 +18,10 @@ export type SectionRow = {
 };
 export type ProposalRow = IntakeData & {
   id: string; created_by: string; status: string; gaps: Finding[] | null;
+  approval_round: number; approved_by: string | null; approved_at: string | null; approval_comment: string | null;
 };
 export type EventInput = {
-  proposalId: string; step: "edit" | "regenerate" | "intake"; outcome: "success" | "failure";
+  proposalId: string; step: "edit" | "regenerate" | "intake" | "submit" | "approve" | "reject"; outcome: "success" | "failure";
   message: string; details?: Record<string, unknown>; actorId: string;
 };
 
@@ -301,6 +302,10 @@ export async function dismissFinding(
   if (target.type === "gap") {
     throw new SectionError("gap_not_dismissible",
       `"${target.field.replace(/_/g, " ")}" is a gap and cannot be dismissed. Fill in the intake field and regenerate, or edit the text to remove the placeholder.`);
+  }
+  // An unsupported number can be accepted only with a stated reason; a plain note may be dismissed without one.
+  if (target.type === "unsupported_number" && !reason) {
+    throw new SectionError("validation", `A reason is required to dismiss the unsupported number "${target.value}". Say why it is correct, for example "agreed on the call".`);
   }
   try {
     const at = (deps.now?.() ?? new Date()).toISOString();

@@ -104,10 +104,10 @@ After the call:
 
 ## 8. Approval
 
-- Submit moves the proposal to `pending_approval` and logs it.
+- Submit moves the proposal to `pending_approval`, increments `approval_round`, and logs it. Before checking for blockers, submit re-checks all six sections against the current intake and materials and replaces `gaps` with the result.
 - The approver sees a queue of pending proposals, reads the full proposal, and approves or rejects with a comment.
 - Reject returns it to `changes_requested` with the comment shown to the salesperson.
-- Approve sets `approved_by`, `approved_at` and increments `approval_round`.
+- Approve sets `approved_by`, `approved_at` and `approval_comment`. It does not change `approval_round`, so the send idempotency key `<proposal_id>-<approval_round>` stays the same from submit through sending.
 - Server rules: the creator cannot approve, and nothing can be sent unless the status is `approved` or `send_failed`.
 
 ## 9. Document and client link
