@@ -10,3 +10,4 @@ export * from "./Stepper";
 export * from "./Table";
 export * from "./Tabs";
 export * from "./BackLink";
+export * from "./Panel";

@@ -1,15 +1,17 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { useFormStatus } from "react-dom";
+import { Button } from "@/components/ui/Button";
 
 export function GenerateButton() {
   const { pending } = useFormStatus();
   return (
     <div className="space-y-2">
-      <button type="submit" disabled={pending} className="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-60">
+      <Button type="submit" loading={pending} icon={pending ? undefined : <Sparkles className="size-4" aria-hidden />}>
         {pending ? "Generating... this can take up to a minute" : "Generate proposal"}
-      </button>
-      {pending && <p className="text-sm text-gray-600">Please keep this page open.</p>}
+      </Button>
+      {pending && <p className="text-sm text-slate-600">Please keep this page open.</p>}
     </div>
   );
 }

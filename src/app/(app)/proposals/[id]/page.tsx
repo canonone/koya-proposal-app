@@ -1,7 +1,18 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
-import { StatusBadge } from "@/components/StatusBadge";
+import { FileText, Pencil, Upload } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
+import { BackLink } from "@/components/ui/BackLink";
+import { StatusBadge } from "@/components/ui/Badge";
+import { Button, buttonClass } from "@/components/ui/Button";
+import { Card, Section } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Field, Textarea } from "@/components/ui/Field";
+import { Panel } from "@/components/ui/Panel";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Stepper } from "@/components/ui/Stepper";
+import { lifecycleSteps } from "@/lib/lifecycle";
 import { INTAKE_FIELDS } from "@/lib/validation/intake";
 import { addMaterial } from "./actions";
 import { generateSections } from "./generate-action";
@@ -19,17 +30,16 @@ import { FALLBACK_LABEL } from "@/lib/generation/template";
 import { SECTION_KEYS, type Finding } from "@/lib/generation/types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const inputCls = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
 
 // Server actions on this page call Claude (generate, regenerate) or the email provider (send).
 export const maxDuration = 60;
 
 function NotFound() {
   return (
-    <main className="mx-auto max-w-2xl space-y-3 p-8">
-      <h1 className="text-xl font-semibold text-gray-900">Proposal not found</h1>
-      <p className="text-gray-700">It may not exist, or you may not have access to it.</p>
-      <Link href="/proposals" className="text-sm underline">&larr; Back to proposals</Link>
+    <main className="mx-auto max-w-2xl space-y-4 py-8">
+      <h1 className="text-xl font-semibold text-slate-900">Proposal not found</h1>
+      <p className="text-slate-700">It may not exist, or you may not have access to it.</p>
+      <BackLink href="/proposals">Back to proposals</BackLink>
     </main>
   );
 }
@@ -101,211 +111,248 @@ async function Detail({ params, searchParams }: {
   const canAdd = p.created_by === user.id && ["draft", "changes_requested"].includes(p.status);
   const err = p.last_error as { step?: string; message?: string; at?: string } | null;
 
+  const owner = labels[p.created_by as string] ?? (p.salesperson_name as string);
+  const showSend = isOwner && role === "salesperson" && ["approved", "send_failed"].includes(p.status);
+  const canGenerate = sections.length === 0 && isOwner && role === "salesperson" && ["draft", "changes_requested"].includes(p.status);
+  const canSubmit = canEdit && sections.length > 0;
+  const noticeDuplicatesError = !!(err && notice && err.message && notice.includes(err.message));
+
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-8">
-      <Link href="/proposals" className="text-sm text-gray-600 underline">&larr; Back to proposals</Link>
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">{p.company_name || "Proposal"}</h1>
-        <StatusBadge status={p.status} />
+    <main className="space-y-5">
+      <header className="space-y-3">
+        <BackLink href="/proposals">Back to proposals</BackLink>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{p.company_name || "Proposal"}</h1>
+              <StatusBadge status={p.status} />
+            </div>
+            <p className="text-sm text-slate-600">
+              {p.client_name}
+              <span aria-hidden> &middot; </span>Owner: {owner}
+              <span aria-hidden> &middot; </span>Call <span className="num">{String(p.date_of_call ?? "").slice(0, 10)}</span>
+            </p>
+          </div>
+          {/* The one primary action for the current state. */}
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {canGenerate && (
+              <form action={generateSections}>
+                <input type="hidden" name="proposal_id" value={id} />
+                <GenerateButton />
+              </form>
+            )}
+            {canSubmit && (
+              <form action={submitProposal}>
+                <input type="hidden" name="proposal_id" value={id} />
+                <PendingButton label="Submit for approval" pendingLabel="Submitting..." variant="primary" size="md" className="w-full sm:w-auto" />
+              </form>
+            )}
+            {showSend && (
+              <form action={sendProposal}>
+                <input type="hidden" name="proposal_id" value={id} />
+                <PendingButton label={p.status === "send_failed" ? "Retry send" : "Send to client"} pendingLabel="Sending..." variant="primary" size="md" className="w-full sm:w-auto" />
+              </form>
+            )}
+            {canEdit && <Link href={`/proposals/${id}/edit`} className={buttonClass("secondary")}><Pencil className="size-4" aria-hidden />Edit intake</Link>}
+          </div>
+        </div>
+        <Card className="px-3 py-3 sm:px-5"><Stepper steps={lifecycleSteps(p.status)} /></Card>
+      </header>
+
+      <div className="space-y-3">
+        {notice && <Alert tone={ok ? "success" : "warning"}>{notice}</Alert>}
+        {err && !noticeDuplicatesError && (
+          <Alert tone="error" title={<>Failed at step &ldquo;{err.step ?? "unknown"}&rdquo;{err.at ? ` at ${formatUtc(err.at)}` : ""}</>}>{err.message}</Alert>
+        )}
+        {p.status === "pending_approval" && (
+          <Alert tone="warning" title="Waiting for approval."
+            actions={role === "manager" && p.created_by !== user.id ? <Link href={`/approvals/${id}`} className={buttonClass("secondary", "sm")}>Review and decide</Link> : undefined}>
+            The proposal is read-only until a manager responds.
+          </Alert>
+        )}
+        {p.status === "changes_requested" && (
+          <Alert tone="error" title={<>Changes requested by {decisionBy}:</>}>
+            {p.approval_comment || "(no comment)"}
+            {isOwner && <div className="mt-1 text-slate-700">You can edit the proposal again, then submit it once more.</div>}
+          </Alert>
+        )}
+        {p.status === "approved" && (
+          <Alert tone="success" title={<>Approved by {decisionBy} on {p.approved_at ? String(p.approved_at).slice(0, 10) : "(date unknown)"}.</>}>
+            {p.approval_comment ? <>Comment: {p.approval_comment}</> : null}
+          </Alert>
+        )}
+        {progress.kind === "in_progress" && (
+          <Alert tone="info" title="A send is in progress.">This page does not update by itself; reload in a moment.</Alert>
+        )}
+        {progress.kind === "stale" && (
+          <Alert tone="error"
+            actions={isOwner && role === "salesperson" ? (
+              <form action={sendProposal}>
+                <input type="hidden" name="proposal_id" value={id} />
+                <PendingButton label="Retry send" pendingLabel="Sending..." variant="primary" />
+              </form>
+            ) : undefined}>
+            {staleMessage(progress.minutes, isOwner && role === "salesperson")}
+          </Alert>
+        )}
+        {p.status === "sent" && (
+          <Alert tone="success" title={<>Sent to {sentVia.to ?? p.client_email} on {p.sent_at ? String(p.sent_at).slice(0, 10) : "(date unknown)"} via {sentVia.provider ?? "(unknown provider)"}.</>}>
+            {sentVia.provider === "mailtrap" && <div>Mailtrap sandbox: the email was captured in the Mailtrap inbox, not delivered to the client&apos;s mailbox.</div>}
+            {isOwner && baseUrl && <div className="break-all">Client page: <a href={clientLink} className="font-medium underline">{clientLink}</a></div>}
+          </Alert>
+        )}
+        {sections.length > 0 && usedFallback && (
+          <Alert tone="warning" title="Template draft, not AI-written.">
+            Claude could not produce a valid proposal{gen.failure_reason ? `: ${gen.failure_reason}` : ""}. The sections below were filled from the intake fields. You can still edit them.
+          </Alert>
+        )}
+        {sections.length > 0 && gen.materials_truncated && (
+          <Alert tone="warning">The supporting material was too long and was truncated before it was sent to Claude.</Alert>
+        )}
+        {intakeStale && <Alert tone="warning">Intake changed after generation; regenerate sections to apply it.</Alert>}
       </div>
 
-      {notice && (
-        <div role="status" className={`whitespace-pre-line rounded border p-3 text-sm ${ok ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
-          {notice}
-        </div>
-      )}
-      {err && !(notice && err.message && notice.includes(err.message)) && (
-        <div role="alert" className="whitespace-pre-line rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <strong>Failed at step &ldquo;{err.step ?? "unknown"}&rdquo;{err.at ? ` at ${formatUtc(err.at)}` : ""}:</strong> {err.message}
-        </div>
-      )}
-
-      {p.status === "pending_approval" && (
-        <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <strong>Waiting for approval.</strong> The proposal is read-only until a manager responds.
-          {role === "manager" && p.created_by !== user.id && (
-            <> <Link href={`/approvals/${id}`} className="underline">Review and decide</Link></>
+      {/* Phones: one column (next step, document, then the side panels). From 1024px: document left, panels right. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-start-1">
+          {sections.length === 0 ? (
+            <EmptyState icon={FileText} title="No proposal text yet">
+              {canGenerate ? "Use Generate proposal (top right) to draft all six sections from the intake and supporting material." : "No proposal text has been generated yet."}
+            </EmptyState>
+          ) : (
+            <Card className="divide-y divide-slate-100">
+              {!usedFallback && gen.model && (
+                <p className="px-4 py-2.5 text-xs text-slate-600 sm:px-8">Generated by <strong className="font-semibold text-slate-800">{gen.model}</strong>.</p>
+              )}
+              {sections.map((x) => (
+                <SectionCard key={x.section_key} proposalId={id} canEdit={canEdit} findings={findings}
+                  versions={allVersions.filter((v) => v.section_key === x.section_key)} />
+              ))}
+            </Card>
           )}
         </div>
-      )}
-      {p.status === "changes_requested" && (
-        <div role="status" className="whitespace-pre-line rounded border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
-          <strong>Changes requested by {decisionBy}:</strong> {p.approval_comment || "(no comment)"}
-          {isOwner && <div className="mt-1 text-orange-800">You can edit the proposal again, then submit it once more.</div>}
-        </div>
-      )}
-      {p.status === "approved" && (
-        <div role="status" className="whitespace-pre-line rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900">
-          <strong>Approved by {decisionBy} on {p.approved_at ? String(p.approved_at).slice(0, 10) : "(date unknown)"}.</strong>
-          {p.approval_comment ? <> Comment: {p.approval_comment}</> : null}
-        </div>
-      )}
 
-      {isOwner && role === "salesperson" && ["approved", "send_failed"].includes(p.status) && (
-        <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
-          <h2 className="font-semibold text-gray-900">Send to client</h2>
-          <dl className="space-y-1 text-sm text-gray-900">
-            <div><dt className="inline font-medium text-gray-700">To: </dt><dd className="inline">{p.client_name} &lt;{p.client_email}&gt;</dd></div>
-            <div><dt className="inline font-medium text-gray-700">Subject: </dt><dd className="inline">Proposal for {p.company_name}</dd></div>
-            <div><dt className="inline font-medium text-gray-700">Link: </dt><dd className="inline break-all">{baseUrl ? <a href={clientLink} className="underline">{clientLink}</a> : <span className="text-red-800">APP_BASE_URL is not set</span>}</dd></div>
-          </dl>
-          <form action={sendProposal}>
-            <input type="hidden" name="proposal_id" value={id} />
-            <PendingButton label={p.status === "send_failed" ? "Retry send" : "Send to client"} pendingLabel="Sending..."
-              className="rounded bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-60" />
-          </form>
-          {p.status === "send_failed" && (
-            <p className="text-sm text-gray-600">Retrying reuses the same idempotency key, so the client cannot receive the proposal twice.</p>
-          )}
-        </section>
-      )}
-      {progress.kind === "in_progress" && (
-        <div role="status" className="rounded border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-          <strong>A send is in progress.</strong> This page does not update by itself; reload in a moment.
-        </div>
-      )}
-      {progress.kind === "stale" && (
-        <div role="alert" className="rounded border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
-          {staleMessage(progress.minutes, isOwner && role === "salesperson")}
-          {isOwner && role === "salesperson" && (
-            <form action={sendProposal} className="mt-2">
-              <input type="hidden" name="proposal_id" value={id} />
-              <PendingButton label="Retry send" pendingLabel="Sending..." className="rounded bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-60" />
-            </form>
-          )}
-        </div>
-      )}
-      {p.status === "sent" && (
-        <div role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
-          <strong>Sent to {sentVia.to ?? p.client_email} on {p.sent_at ? String(p.sent_at).slice(0, 10) : "(date unknown)"} via {sentVia.provider ?? "(unknown provider)"}.</strong>
-          {sentVia.provider === "mailtrap" && (
-            <div className="mt-1">Mailtrap sandbox: the email was captured in the Mailtrap inbox, not delivered to the client&apos;s mailbox.</div>
-          )}
-          {isOwner && baseUrl && <div className="mt-1 break-all">Client page: <a href={clientLink} className="underline">{clientLink}</a></div>}
-        </div>
-      )}
-
-      {canEdit && sections.length > 0 && (
-        <form action={submitProposal} className="flex flex-wrap items-center gap-3 rounded border border-gray-200 bg-white p-4">
-          <input type="hidden" name="proposal_id" value={id} />
-          <PendingButton label="Submit for approval" pendingLabel="Submitting..."
-            className="rounded bg-gray-900 px-4 py-2 text-sm text-white disabled:opacity-60" />
-          <span className="text-sm text-gray-600">
-            Open gaps and unsupported numbers that are not dismissed block submission.
-          </span>
-        </form>
-      )}
-
-      <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Intake</h2>
-          {canEdit && <Link href={`/proposals/${id}/edit`} className="text-sm underline">Edit intake</Link>}
-        </div>
-        {intakeStale && (
-          <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
-            Intake changed after generation; regenerate sections to apply it.
-          </p>
-        )}
-        <dl className="space-y-3 text-sm">
-          {INTAKE_FIELDS.map((f) => {
-            const value = p[f.key] as string | null;
-            return (
-              <div key={f.key}>
-                <dt className="font-medium text-gray-700">{f.label}</dt>
-                <dd className="whitespace-pre-wrap text-gray-900">
-                  {value || <span className="text-amber-700">Not provided</span>}
-                </dd>
+        <div className="contents lg:col-start-2 lg:row-start-1 lg:flex lg:flex-col lg:gap-5">
+          <div className="order-1 lg:order-none">
+            <Section title="Next step">
+              <div className="space-y-3 text-sm text-slate-800">
+                {p.status === "draft" || p.status === "changes_requested" ? (
+                  isOwner && role === "salesperson"
+                    ? <p>{sections.length === 0 ? "Generate the proposal text from the intake and supporting material." : "Review each section, resolve open gaps, then submit for approval."}</p>
+                    : <p>This proposal is still being prepared by {owner}.</p>
+                ) : p.status === "pending_approval" ? (
+                  <p>A manager needs to review and approve it.</p>
+                ) : showSend ? (
+                  <>
+                    <p>Approved. Review the details, then use <strong>{p.status === "send_failed" ? "Retry send" : "Send to client"}</strong> at the top of the page.</p>
+                    <dl className="space-y-1.5 rounded-control bg-slate-50 p-3">
+                      <div><dt className="text-xs font-medium text-slate-600">To</dt><dd className="break-all">{p.client_name} &lt;{p.client_email}&gt;</dd></div>
+                      <div><dt className="text-xs font-medium text-slate-600">Subject</dt><dd>Proposal for {p.company_name}</dd></div>
+                      <div><dt className="text-xs font-medium text-slate-600">Link</dt><dd className="break-all">{baseUrl ? <a href={clientLink} className="font-medium text-primary-700 underline">{clientLink}</a> : <span className="text-danger-700">APP_BASE_URL is not set</span>}</dd></div>
+                    </dl>
+                    {p.status === "send_failed" && <p className="text-xs text-slate-600">Retrying reuses the same idempotency key, so the client cannot receive the proposal twice.</p>}
+                  </>
+                ) : p.status === "approved" ? (
+                  <p>Approved. The salesperson who owns it can send it to the client.</p>
+                ) : p.status === "sent" ? (
+                  <p>The proposal has been sent. Nothing more to do.</p>
+                ) : (
+                  <p>Sending is in progress.</p>
+                )}
+                {canSubmit && <p className="text-xs text-slate-600">Open gaps and unsupported numbers that are not dismissed block submission.</p>}
+                {!isOwner && <p className="text-xs text-slate-600">You have read-only access to this proposal.</p>}
               </div>
-            );
-          })}
-        </dl>
-      </section>
+            </Section>
+          </div>
 
-      <section className="space-y-3 rounded border border-gray-200 bg-white p-4">
-        <h2 className="font-semibold text-gray-900">Supporting material</h2>
-        {(materials ?? []).length === 0 ? (
-          <p className="text-sm text-gray-600">No supporting material yet.</p>
-        ) : (
-          <ul className="space-y-3 text-sm">
-            {materials!.map((m) => (
-              <li key={m.id} className="rounded bg-gray-50 p-3">
-                <div className="font-medium text-gray-900">
-                  {m.filename ?? "Pasted text"}
-                  {m.size_bytes != null && <span className="ml-2 font-normal text-gray-600">{(m.size_bytes / 1024).toFixed(1)} KB</span>}
-                </div>
-                <p className="mt-1 text-gray-700">
-                  {(m.extracted_text ?? "").slice(0, 200)}{(m.extracted_text ?? "").length > 200 ? "..." : ""}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {canAdd && (
-          <form action={addMaterial} className="space-y-3 border-t border-gray-200 pt-3">
-            <input type="hidden" name="proposal_id" value={id} />
-            <label className="block text-sm font-medium text-gray-800">
-              Paste notes or text
-              <textarea name="pasted_text" rows={3} className={inputCls} />
-            </label>
-            <label className="block text-sm font-medium text-gray-800">
-              Upload files (.txt, .md, .pdf; 3 files max in total, 4 MB each, about 4 MB per submit in total; {fileCount} used)
-              <input name="files" type="file" multiple accept=".txt,.md,.pdf" className="mt-1 block w-full text-sm text-gray-900" />
-            </label>
-            <button type="submit" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">Add material</button>
-          </form>
-        )}
-      </section>
-
-      {sections.length === 0 ? (
-        isOwner && ["draft", "changes_requested"].includes(p.status) ? (
-          <form action={generateSections} className="rounded border border-gray-200 bg-white p-4">
-            <input type="hidden" name="proposal_id" value={id} />
-            <GenerateButton />
-          </form>
-        ) : (
-          <p className="rounded border border-dashed border-gray-300 p-4 text-sm text-gray-600">
-            No proposal text has been generated yet.
-          </p>
-        )
-      ) : (
-        <>
-          {usedFallback && (
-            <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              <strong>Template draft, not AI-written.</strong> Claude could not produce a valid proposal
-              {gen.failure_reason ? `: ${gen.failure_reason}` : ""}. The sections below were filled from the intake fields. You can still edit them.
+          {sections.length > 0 && (
+            <div className="order-3 lg:order-none">
+              <Panel id="findings" title="Gaps and warnings" defaultOpen={findings.some((f) => f.type === "gap" || !f.dismissed)}>
+                <FindingsPanel proposalId={id} sections={sections} findings={findings} canEdit={canEdit} />
+              </Panel>
             </div>
           )}
-          {gen.materials_truncated && (
-            <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              The supporting material was too long and was truncated before it was sent to Claude.
-            </p>
-          )}
-          {!usedFallback && gen.model && (
-            <p className="text-sm text-gray-600">Generated by <strong>{gen.model}</strong>.</p>
-          )}
 
-          <FindingsPanel proposalId={id} sections={sections} findings={findings} canEdit={canEdit} />
+          <div className="order-4 lg:order-none">
+            <Panel id="material" title="Supporting material" count={(materials ?? []).length}>
+              {(materials ?? []).length === 0 ? (
+                <p className="text-sm text-slate-600">No supporting material yet.</p>
+              ) : (
+                <ul className="space-y-2.5 text-sm">
+                  {materials!.map((m) => (
+                    <li key={m.id} className="rounded-control bg-slate-50 p-3">
+                      <div className="font-medium text-slate-900">
+                        {m.filename ?? "Pasted text"}
+                        {m.size_bytes != null && <span className="num ml-2 font-normal text-slate-600">{(m.size_bytes / 1024).toFixed(1)} KB</span>}
+                      </div>
+                      <p className="mt-1 break-words text-slate-700">
+                        {(m.extracted_text ?? "").slice(0, 200)}{(m.extracted_text ?? "").length > 200 ? "..." : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canAdd && (
+                <form action={addMaterial} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+                  <input type="hidden" name="proposal_id" value={id} />
+                  <Field label="Paste notes or text" htmlFor="material-pasted">
+                    <Textarea id="material-pasted" name="pasted_text" rows={3} />
+                  </Field>
+                  <Field label={`Upload files (.txt, .md, .pdf; 3 files max in total, 4 MB each, about 4 MB per submit in total; ${fileCount} used)`} htmlFor="material-files">
+                    <input id="material-files" name="files" type="file" multiple accept=".txt,.md,.pdf"
+                      className="block w-full cursor-pointer rounded-control border border-dashed border-slate-300 bg-slate-50 p-2.5 text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-primary-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-700" />
+                  </Field>
+                  <Button type="submit" variant="secondary" icon={<Upload className="size-4" aria-hidden />}>Add material</Button>
+                </form>
+              )}
+            </Panel>
+          </div>
 
-          {sections.map((x) => (
-            <SectionCard key={x.section_key} proposalId={id} canEdit={canEdit} findings={findings}
-              versions={allVersions.filter((v) => v.section_key === x.section_key)} />
-          ))}
-        </>
-      )}
+          <div className="order-5 lg:order-none">
+            <Panel id="intake" title="Intake summary">
+              <dl className="space-y-3 text-sm">
+                {INTAKE_FIELDS.map((f) => {
+                  const value = p[f.key] as string | null;
+                  return (
+                    <div key={f.key}>
+                      <dt className="text-xs font-medium text-slate-600">{f.label}</dt>
+                      <dd className="whitespace-pre-wrap break-words text-slate-900">
+                        {value || <span className="text-warning-800">Not provided</span>}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </Panel>
+          </div>
 
-      <ActivityPanel
-        proposalId={id}
-        showLogLink={canOpenAdmin(role)}
-        events={(activity ?? []).map((e) => ({ id: e.id, step: e.step, outcome: e.outcome, message: e.message, created_at: e.created_at, who: e.actor_id ? labels[e.actor_id as string] ?? null : null })) as ActivityEvent[]}
-      />
+          <div className="order-6 lg:order-none">
+            <ActivityPanel
+              proposalId={id}
+              showLogLink={canOpenAdmin(role)}
+              events={(activity ?? []).map((e) => ({ id: e.id, step: e.step, outcome: e.outcome, message: e.message, created_at: e.created_at, who: e.actor_id ? labels[e.actor_id as string] ?? null : null })) as ActivityEvent[]}
+            />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <main className="space-y-5" aria-busy="true" aria-label="Loading proposal">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-8 w-72" />
+      <Skeleton className="h-20" />
+      <div className="grid gap-5 lg:grid-cols-[1fr_340px]"><Skeleton className="h-96" /><Skeleton className="h-64" /></div>
     </main>
   );
 }
 
 export default function ProposalPage(props: PageProps<"/proposals/[id]">) {
   return (
-    <Suspense fallback={<main className="p-8 text-gray-500">Loading...</main>}>
+    <Suspense fallback={<DetailSkeleton />}>
       <Detail params={props.params} searchParams={props.searchParams} />
     </Suspense>
   );
